@@ -176,7 +176,7 @@ AppSession::~AppSession() {
 
 void AppSession::copyDownloadSettings() {
     std::lock_guard<std::mutex> lock(downloadSettingsMutex_);
-    downloadHeight_ = settings_.maxHeight;
+    downloadHeight_ = settings_.downloadHeight > 0 ? settings_.downloadHeight : settings_.maxHeight;
     downloadInvidious_ = settings_.invidious;
 }
 

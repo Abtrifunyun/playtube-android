@@ -7,7 +7,9 @@ target_compile_definitions(nanovg PUBLIC NANOVG_GLES2)
 # stb_image (implemented in nanovg.c) decodes the pictures: only JPEG and PNG (thumbnails are asked for as JPEG),
 # and pictures larger than ui::kMaxImageSide are refused inside the decoder too
 target_compile_definitions(nanovg PRIVATE STBI_ONLY_JPEG STBI_ONLY_PNG STBI_MAX_DIMENSIONS=4096)
-if(NOT PLATFORM_PS4)
+if(ANDROID)
+    target_link_libraries(nanovg PUBLIC GLESv2 m)
+elseif(NOT PLATFORM_PS4)
     pkg_check_modules(GLESV2 REQUIRED IMPORTED_TARGET glesv2)
     target_link_libraries(nanovg PUBLIC PkgConfig::GLESV2 m)
 endif()
@@ -28,7 +30,7 @@ endif()
 add_library(yyjson STATIC yyjson/yyjson.c)
 target_include_directories(yyjson SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/yyjson)
 
-if(NOT PLATFORM_PS4)
+if(NOT PLATFORM_PS4 AND NOT ANDROID)
     # test-only HTTP(S) server
     pkg_check_modules(OPENSSL REQUIRED IMPORTED_TARGET openssl)
     add_library(httplib INTERFACE)

@@ -88,6 +88,8 @@ public:
 
     // focus
     bool focusable = false;
+    bool touchable = false;
+    bool quietPress = false;
     bool drawsOwnFocus = false;  // shows its focus itself: no focus ring around it
     bool rememberFocus = false;
     View* remembered = nullptr;  // last focused descendant (compared by address only)
@@ -102,6 +104,34 @@ public:
         return nullptr;
     }
     virtual void onDescendantFocused(View* view) { (void)view; }
+    virtual bool onTap(Point at) {
+        (void)at;
+        return false;
+    }
+    virtual bool acceptsDrag(bool horizontal, Point at, float delta) {
+        (void)horizontal;
+        (void)at;
+        (void)delta;
+        return false;
+    }
+    virtual void dragStart(Point at) { (void)at; }
+    virtual void dragMove(Point at, Point delta) {
+        (void)at;
+        (void)delta;
+    }
+    virtual void dragEnd(Point velocity) { (void)velocity; }
+    virtual bool stopScroll() { return false; }
+    virtual bool onLongPress(Point at) {
+        (void)at;
+        return false;
+    }
+    virtual void onLongPressEnd() {}
+    enum class PinchPhase { Start, Move, End };
+    virtual bool onPinch(PinchPhase phase, float ratio) {
+        (void)phase;
+        (void)ratio;
+        return false;
+    }
     void setNextFocus(Direction direction, View* target) { overrides_[static_cast<int>(direction)] = target; }
     View* nextFocus(Direction direction) const { return overrides_[static_cast<int>(direction)]; }
 

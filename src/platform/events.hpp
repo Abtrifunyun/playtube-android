@@ -10,11 +10,36 @@
 namespace playtube::platform {
 
 struct Event {
-    enum class Type { ActionDown, ActionUp, Quit, Text, EditDelete };
+    enum class Type {
+        ActionDown,
+        ActionUp,
+        Quit,
+        Text,
+        EditDelete,
+        PointerDown,
+        PointerMove,
+        PointerUp,
+        PinchStart,
+        PinchMove,
+        PinchEnd,
+        Background,
+        Foreground
+    };
     Type type = Type::Quit;
     Action action = Action::Confirm;  // ActionDown / ActionUp
     std::string text;                 // Text (UTF-8)
+    float x = 0;
+    float y = 0;
+    float ratio = 1;
 };
+
+inline bool isPointer(Event::Type type) {
+    return type == Event::Type::PointerDown || type == Event::Type::PointerMove || type == Event::Type::PointerUp;
+}
+
+inline bool isPinch(Event::Type type) {
+    return type == Event::Type::PinchStart || type == Event::Type::PinchMove || type == Event::Type::PinchEnd;
+}
 
 Event actionEvent(Event::Type type, Action action);
 
@@ -43,6 +68,16 @@ private:
     bool l2Down_ = false;
     bool r2Down_ = false;
     bool textMode_ = false;
+    bool fingerDown_ = false;
+    SDL_FingerID finger_ = 0;
+    bool pinching_ = false;
+    SDL_FingerID second_ = 0;
+    float firstX_ = 0;
+    float firstY_ = 0;
+    float secondX_ = 0;
+    float secondY_ = 0;
+    float spread_ = 1;
+    float spread() const;
 
 public:
     // while a text field is edited on Linux: typing gives Text, Backspace gives EditDelete, letter keys no actions

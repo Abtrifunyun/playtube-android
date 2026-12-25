@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -38,6 +39,10 @@
 #include "ui/i18n.hpp"
 #include "ui/images.hpp"
 #include "ui/nvg_backend.hpp"
+#include "ui/viewport.hpp"
+#ifdef __ANDROID__
+#include "app/phone/phone.hpp"
+#endif
 
 #ifdef PLAYTUBE_TESTING
 #include <fstream>
@@ -212,7 +217,36 @@ private:
 };
 #endif
 
+#ifdef __ANDROID__
+ui::Size updateViewport() {
+    const platform::Size window = platform::drawableSize();
+    ui::Viewport next = ui::viewport();
+    next.touch = true;
+    if (window.width <= 0 || window.height <= 0) {
+        return {next.size.width * next.scale, next.size.height * next.scale};
+    }
+    const float w = static_cast<float>(window.width);
+    const float h = static_cast<float>(window.height);
+    const float shortSide = std::min(w, h);
+    const float pixels = std::min(shortSide, 1080.0f);
+    const float shrink = pixels / shortSide;
+    const ui::Size surface{std::roundf(w * shrink), std::roundf(h * shrink)};
+    next.scale = pixels / (h >= w ? 720.0f : 760.0f);
+    next.size = {surface.width / next.scale, surface.height / next.scale};
+    const ui::Insets window01 = phone::windowInsets();
+    next.safe = {window01.top * shrink / next.scale, window01.right * shrink / next.scale,
+                 window01.bottom * shrink / next.scale, window01.left * shrink / next.scale};
+    ui::setViewport(next);
+    return surface;
+}
+#endif
+
 std::unique_ptr<ui::Screen> firstScreen(const std::string& name, AppSession& session) {
+#ifdef __ANDROID__
+    if (name == "shell") {
+        return phone::makeMain(session);
+    }
+#endif
     if (name == "gallery") {
         return makeGallery();
     }
@@ -255,7 +289,12 @@ int run(const Options& options) {
 #else
     const bool software = options.renderer != "gl";
 #endif
+#ifdef __ANDROID__
+    const ui::Size firstPixels = updateViewport();
+    render::Surface surface(static_cast<int>(firstPixels.width), static_cast<int>(firstPixels.height));
+#else
     render::Surface surface(software ? 1920 : 0, software ? 1080 : 0);
+#endif
     PF_LOG_INFO("startup: canvas (%s)", software ? "software" : "OpenGL");
     NVGcontext* vg = software ? render::createSoftwareCanvas(surface) : render::createCanvas();
     if (vg == nullptr) {
@@ -367,7 +406,11 @@ int run(const Options& options) {
                 return session.fetchImage(url, token);
             });
         }
-        ui::Application application(ui::Application::Services{pool, mainQueue, metrics, &images});
+        ui::Application application(ui::Application::Services{pool, mainQueue, metrics, &images}, ui::viewport().size);
+#ifdef __ANDROID__
+        application.focus().setQuiet(true);
+        bool present = true;
+#endif
         // the downloads go on from where they were (the thread waits for the app's first frames to matter little)
         if (const auto downloadsFolder = core::dataPath("downloads")) {
             session.setDownloadsFolder(*downloadsFolder, [&mainQueue](const Download& d) {
@@ -381,6 +424,9 @@ int run(const Options& options) {
                 session.downloads().freeSpace = [] { return 85LL * 1024 * 1024 * 1024; };
             }
         }
+#ifdef __ANDROID__
+        phone::prepare(session);
+#endif
         application.setTransitions(!testMode);  // screenshots of script tests show screens at rest
         session.completeAccount();               // on the worker pool, now that it exists
         // a plain background: the frame is cleared to the theme's (no halo picture since 1.0)
@@ -411,6 +457,9 @@ int run(const Options& options) {
             }
         }
         CrashOffer crashOffer(std::move(crashLink));
+#ifdef __ANDROID__
+        session.updateUrl.clear();
+#endif
         if (testMode) {
             session.updateUrl.clear();  // script tests never ask GitHub
         } else if (options.screen != "gallery") {
@@ -442,6 +491,23 @@ int run(const Options& options) {
                 driver.beginFrame(frame, events);
             }
 #endif
+#ifdef __ANDROID__
+            if (platform::inBackground()) {
+                platform::sleepMs(static_cast<std::uint32_t>(phone::backgroundSleepMs()));
+            }
+            const ui::Size before = ui::viewport().size;
+            const ui::Size pixels = updateViewport();
+            if (static_cast<int>(pixels.width) != surface.width || static_cast<int>(pixels.height) != surface.height) {
+                render::resizeSoftwareCanvas(vg, static_cast<int>(pixels.width), static_cast<int>(pixels.height));
+            }
+            if (phone::insetsChanged() || before.width != ui::viewport().size.width ||
+                before.height != ui::viewport().size.height) {
+                application.resize(ui::viewport().size);
+                phone::viewportChanged(session);
+                present = true;
+            }
+            phone::handleMessages(session);
+#endif
             platform::Event event;
             while (platform::pollEvent(event, clock)) {
                 if (testMode && event.type != platform::Event::Type::Quit) {
@@ -452,13 +518,24 @@ int run(const Options& options) {
             for (const platform::Event& e : events) {
                 if (e.type == platform::Event::Type::Quit) {
                     running = false;
+#ifdef __ANDROID__
+                } else if (e.type == platform::Event::Type::Foreground) {
+                    session.youtube().forgetBlocks();
+                    PF_LOG_INFO("back in front: earlier refusals forgotten");
+                    present = true;
+                    application.requestRedraw();
+                    phone::foreground(session, true);
+                } else if (e.type == platform::Event::Type::Background) {
+                    phone::foreground(session, false);
+#endif
                 } else {
                     application.handle(e);
                 }
             }
             // the screensaver: after a few idle minutes on the menus (never over a video)
             idleMs = events.empty() ? idleMs + dt : 0;
-            if (!testMode && options.screen != "gallery" && idleMs > Screensaver::kIdleMs && !Screensaver::shown() &&
+            const bool saver = !ui::viewport().touch;
+            if (saver && !testMode && options.screen != "gallery" && idleMs > Screensaver::kIdleMs && !Screensaver::shown() &&
                 !application.hasModal() && application.videoSource() == nullptr) {
                 application.showModal(makeScreensaver(session));
             }
@@ -472,10 +549,17 @@ int run(const Options& options) {
 
             // test mode too: a frame that should have changed but was not redrawn fails the screenshot comparison
             // draw at the display's full 60 Hz cadence whenever anything changed
+#ifdef __ANDROID__
+            const bool redraw = application.needsDraw() && !platform::inBackground();
+#else
             const bool redraw = !software || options.benchFrames > 0 || application.needsDraw();
+#endif
             // a video under the UI (player): a new picture when mpv has one, the UI drawn on transparency
             ui::VideoSource* videoSource = software ? application.videoSource() : nullptr;
             const bool newPicture = videoSource != nullptr && videoSource->renderVideo();
+#ifdef __ANDROID__
+            platform::keepScreenOn(videoSource != nullptr && videoSource->playing());
+#endif
             const platform::Size size = platform::drawableSize();
             const auto rasterStart = std::chrono::steady_clock::now();
             double viewsMs = 0;
@@ -488,6 +572,10 @@ int run(const Options& options) {
                     const ui::Color clear = application.clearColor();
                     render::setSoftwareClearColor(vg, clear.r, clear.g, clear.b, clear.a);
                     nvgBeginFrame(vg, static_cast<float>(surface.width), static_cast<float>(surface.height), 1.0f);
+                    const float density = ui::viewport().scale;
+                    if (density != 1.0f) {
+                        nvgScale(vg, density, density);
+                    }
                     application.draw(vg);
                     viewsMs = millisecondsSince(rasterStart);
                     nvgEndFrame(vg);
@@ -508,7 +596,7 @@ int run(const Options& options) {
                 application.markDrawn();
             }
             const double rasterMs = software && redraw ? millisecondsSince(rasterStart) : 0.0;
-            if (frame == 0 || frame == 300) {
+            if ((frame == 0 || frame == 300) && !platform::inBackground()) {
                 PF_LOG_INFO("startup: frame %d drawn", frame);
             }
             if (software && redraw && frame >= 3 && rasterMs > kSlowFrameMs && options.benchFrames == 0) {
@@ -543,6 +631,16 @@ int run(const Options& options) {
             }
 #endif
             const auto presentStart = std::chrono::steady_clock::now();
+#ifdef __ANDROID__
+            if (platform::inBackground()) {
+                continue;
+            }
+            if (!redraw && !newPicture && !present) {
+                platform::sleepMs(videoSource != nullptr && videoSource->playing() ? 4 : 13);
+                continue;
+            }
+            present = false;
+#endif
             if (software) {
                 if (videoSource != nullptr) {
                     platform::VideoLayer layer = videoSource->videoLayer();

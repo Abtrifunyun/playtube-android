@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <set>
 
 #include "core/json.hpp"
@@ -174,6 +175,150 @@ std::string continuationOf(V root) {
     return token;
 }
 
+std::string channelBrowseId(V endpoint) {
+    const std::string id = json::string(at(endpoint, "browseEndpoint"), "browseId");
+    return id.rfind("UC", 0) == 0 ? id : std::string();
+}
+
+std::string firstChannelId(V node) {
+    std::string id;
+    forEach(node, "browseEndpoint", [&](V browse) {
+        const std::string found = json::string(browse, "browseId");
+        if (id.empty() && found.rfind("UC", 0) == 0) {
+            id = found;
+        }
+    });
+    return id;
+}
+
+bool verifiedBadge(V badges) {
+    bool verified = false;
+    forEach(badges, "metadataBadgeRenderer", [&](V badge) {
+        const std::string style = json::string(badge, "style");
+        verified = verified || style == "BADGE_STYLE_TYPE_VERIFIED" || style == "BADGE_STYLE_TYPE_VERIFIED_ARTIST";
+    });
+    return verified;
+}
+
+std::string avatarOf(V decorated) {
+    return bestImage(at(at(at(at(at(decorated, "decoratedAvatarViewModel"), "avatar"), "avatarViewModel"), "image"),
+                        "sources"),
+                     176);
+}
+
+std::string anyToken(V node) {
+    std::string token;
+    for (const char* key : {"continuationCommand", "reloadContinuationData", "nextContinuationData"}) {
+        if (V data = first(node, key)) {
+            token = json::string(data, "token");
+            if (token.empty()) {
+                token = json::string(data, "continuation");
+            }
+            if (!token.empty()) {
+                break;
+            }
+        }
+    }
+    return token;
+}
+
+void readFeedback(V command, const std::string& icon, TileMenu& menu) {
+    V feedback = at(command, "feedbackEndpoint");
+    if (feedback == nullptr) {
+        V list = at(at(command, "commandExecutorCommand"), "commands");
+        for (std::size_t i = 0; i < count(list) && feedback == nullptr; ++i) {
+            feedback = at(item(list, i), "feedbackEndpoint");
+        }
+    }
+    if (feedback != nullptr) {
+        const std::string token = json::string(feedback, "feedbackToken");
+        bool dismissal = icon == "NOT_INTERESTED";
+        V actions = at(feedback, "actions");
+        for (std::size_t i = 0; i < count(actions); ++i) {
+            dismissal = dismissal || json::string(at(item(actions, i), "openClientOverlayAction"), "type") ==
+                                         "CLIENT_OVERLAY_TYPE_DISMISSAL_FOLLOW_UP";
+        }
+        std::string& slot = dismissal ? menu.notInterested : icon == "REMOVE" ? menu.dontRecommend : menu.remove;
+        if (slot.empty()) {
+            slot = token;
+        }
+        return;
+    }
+    if (V popup = at(command, "openPopupAction")) {
+        if (V nested = first(popup, "feedbackEndpoint"); nested != nullptr && menu.dontRecommend.empty()) {
+            menu.dontRecommend = json::string(nested, "feedbackToken");
+        }
+    }
+}
+
+void readMenuCommand(V command, const std::string& icon, TileMenu& menu) {
+    if (command == nullptr) {
+        return;
+    }
+    readFeedback(command, icon, menu);
+    if (menu.channelId.empty()) {
+        menu.channelId = channelBrowseId(command);
+        V list = at(at(command, "commandExecutorCommand"), "commands");
+        for (std::size_t i = 0; i < count(list) && menu.channelId.empty(); ++i) {
+            menu.channelId = channelBrowseId(item(list, i));
+        }
+    }
+    if (menu.setVideoId.empty()) {
+        forEach(command, "playlistEditEndpoint", [&](V edit) {
+            V actions = at(edit, "actions");
+            for (std::size_t i = 0; i < count(actions) && menu.setVideoId.empty(); ++i) {
+                menu.setVideoId = json::string(item(actions, i), "setVideoId");
+            }
+        });
+    }
+}
+
+TileMenu readMenu(V node) {
+    TileMenu menu;
+    V items = at(at(node, "menuRenderer"), "items");
+    for (std::size_t i = 0; i < count(items) && i < 40; ++i) {
+        for (const char* kind : {"menuServiceItemRenderer", "menuNavigationItemRenderer"}) {
+            V entry = at(item(items, i), kind);
+            const std::string icon = json::string(at(entry, "icon"), "iconType");
+            for (const char* command : {"serviceEndpoint", "command", "navigationEndpoint"}) {
+                readMenuCommand(at(entry, command), icon, menu);
+            }
+        }
+    }
+    V list = at(first(node, "listViewModel"), "listItems");
+    for (std::size_t i = 0; i < count(list) && i < 40; ++i) {
+        V entry = at(item(list, i), "listItemViewModel");
+        const std::string icon = json::string(item(at(at(entry, "leadingImage"), "sources"), 0), "imageName");
+        readMenuCommand(at(at(at(at(entry, "rendererContext"), "commandContext"), "onTap"), "innertubeCommand"), icon,
+                        menu);
+    }
+    return menu;
+}
+
+void readTileMenu(V tile, Video& video) {
+    V press = at(tile, "onLongPressCommand");
+    V menu = at(at(press, "showMenuCommand"), "menu");
+    if (menu == nullptr) {
+        menu = at(tile, "menu");
+    }
+    V panel = at(press, "showEngagementPanelEndpoint");
+    if (menu == nullptr && panel != nullptr) {
+        menu = at(panel, "engagementPanel");
+        if (menu == nullptr) {
+            video.menuPanelId = json::string(at(panel, "identifier"), "tag");
+            video.menuPanelParams = json::string(at(panel, "globalConfiguration"), "params");
+        }
+    }
+    TileMenu found = readMenu(menu);
+    video.feedbackNotInterested = std::move(found.notInterested);
+    video.feedbackDontRecommend = std::move(found.dontRecommend);
+    video.feedbackRemove = std::move(found.remove);
+    video.setVideoId = std::move(found.setVideoId);
+    if (video.channelId.empty()) {
+        video.channelId = std::move(found.channelId);
+    }
+}
+
 std::optional<Video> fromVideoRenderer(V renderer) {
     Video video;
     video.id = json::string(renderer, "videoId");
@@ -202,6 +347,13 @@ std::optional<Video> fromVideoRenderer(V renderer) {
         const std::int64_t percent = json::integer(overlay, "percentDurationWatched", -1);
         video.percentWatched = percent >= 0 && percent <= 100 ? static_cast<int>(percent) : -1;
     });
+    V avatar = at(at(at(renderer, "channelThumbnailSupportedRenderers"), "channelThumbnailWithLinkRenderer"),
+                  "thumbnail");
+    if (avatar == nullptr) {
+        avatar = at(renderer, "channelThumbnail");
+    }
+    video.channelAvatar = bestImage(at(avatar, "thumbnails"), 176);
+    video.channelVerified = verifiedBadge(at(renderer, "ownerBadges"));
     return video;
 }
 
@@ -237,8 +389,16 @@ std::optional<Video> fromLockup(V lockup) {
     if (rows.size() >= 2) {  // channel, then views · date (related videos)
         video.channelName = rows[0][0];
         stats = rows[1];
+    } else if (!rows.empty() && rows[0].size() >= 3) {
+        video.channelName = rows[0][0];
+        stats.assign(rows[0].begin() + 1, rows[0].end());
     } else if (!rows.empty()) {  // views · date (a channel's own videos)
         stats = rows[0];
+    }
+    video.channelAvatar = avatarOf(at(meta, "image"));
+    video.channelId = firstChannelId(at(meta, "image"));
+    if (video.channelId.empty()) {
+        video.channelId = firstChannelId(at(meta, "metadata"));
     }
     if (!stats.empty()) {
         video.viewsText = stats[0];
@@ -329,6 +489,8 @@ int leadingNumber(const std::string& text, int max) {
 
 constexpr long long kMaxSeconds = 1000000000;  // about 31 years
 constexpr long long kMaxBytes = 1LL << 50;
+
+std::string redirectTarget(const std::string& url);
 
 }  // namespace
 
@@ -436,8 +598,86 @@ std::optional<Video> fromChannelRenderer(V renderer) {
     video.viewsText = readText(at(renderer, "videoCountText"));        // the subscribers, in this one
     video.thumbnail = bestImage(at(at(renderer, "thumbnail"), "thumbnails"), 176);
     video.isChannel = true;
+    video.channelAvatar = video.thumbnail;
+    video.channelVerified = verifiedBadge(at(renderer, "ownerBadges"));
     return video;
 }
+
+namespace {
+
+void readTabs(V root, std::vector<PageTab>& tabs) {
+    forEach(root, "tabRenderer", [&](V entry) {
+        V browse = at(at(entry, "endpoint"), "browseEndpoint");
+        PageTab tab{readText(at(entry, "title")), json::string(browse, "browseId"), json::string(browse, "params"),
+                    json::boolean(entry, "selected", false)};
+        if (!tab.title.empty() && !tab.browseId.empty() && tabs.size() < 40) {
+            tabs.push_back(std::move(tab));
+        }
+    }, {"content"});
+}
+
+std::optional<Video> fromPlaylistOrMix(V lockup) {
+    const std::string type = json::string(lockup, "contentType");
+    if (type != "LOCKUP_CONTENT_TYPE_COURSE" && type != "LOCKUP_CONTENT_TYPE_STATION" &&
+        type != "LOCKUP_CONTENT_TYPE_ALBUM") {
+        if (auto playlist = fromPlaylistLockup(lockup)) {
+            return playlist;
+        }
+        if (type != "LOCKUP_CONTENT_TYPE_PLAYLIST") {
+            return std::nullopt;
+        }
+    }
+    Video list;
+    list.playlist = true;
+    list.id = json::string(lockup, "contentId");
+    if (list.id.empty()) {
+        return std::nullopt;
+    }
+    list.mix = !browsablePlaylist(list.id) && list.id.rfind("RDCLAK", 0) != 0;
+    V meta = at(at(lockup, "metadata"), "lockupMetadataViewModel");
+    list.title = readText(at(meta, "title"));
+    const auto rows = metadataRows(at(at(meta, "metadata"), "contentMetadataViewModel"));
+    if (!rows.empty()) {
+        list.channelName = rows[0][0];
+    }
+    V image = first(at(lockup, "contentImage"), "thumbnailViewModel");
+    list.thumbnail = jpegThumbnail(bestImage(at(at(image, "image"), "sources")));
+    forEach(image, "thumbnailBadgeViewModel", [&](V badge) {
+        if (list.videoCountText.empty()) {
+            list.videoCountText = json::string(badge, "text");
+        }
+    });
+    list.firstVideoId = json::string(first(at(lockup, "rendererContext"), "watchEndpoint"), "videoId");
+    return list;
+}
+
+void readSearchNotes(V root, VideoPage& page) {
+    if (V showing = first(root, "showingResultsForRenderer")) {
+        page.correctedQuery = readText(at(showing, "correctedQuery"));
+        page.originalQuery = readText(at(showing, "originalQuery"));
+        page.originalParams =
+            json::string(at(at(showing, "originalQueryEndpoint"), "searchEndpoint"), "params");
+    }
+    if (V mean = first(root, "didYouMeanRenderer")) {
+        page.didYouMean = readText(at(mean, "correctedQuery"));
+    }
+    forEach(root, "lockupViewModel", [&](V lockup) {
+        if (auto list = fromPlaylistOrMix(lockup); list && list->mix && page.mixes.size() < 20) {
+            page.mixes.push_back(std::move(*list));
+        }
+    });
+}
+
+std::string aboutToken(V root) {
+    V header = first(root, "pageHeaderViewModel");
+    std::string token = anyToken(at(header, "description"));
+    if (token.empty()) {
+        token = anyToken(at(header, "attribution"));
+    }
+    return token;
+}
+
+}  // namespace
 
 core::Result<VideoPage> parseSearch(std::string_view text) {
     const auto doc = parseJson(text);
@@ -469,6 +709,7 @@ core::Result<VideoPage> parseSearch(std::string_view text) {
         page.items = std::move(shorts.items);
     }
     page.continuation = continuationOf(doc->root());
+    readSearchNotes(doc->root(), page);
     return page;
 }
 
@@ -478,6 +719,8 @@ core::Result<ChannelPage> parseChannel(std::string_view text) {
         return badReply("channel: not JSON");
     }
     ChannelPage page;
+    readTabs(doc->root(), page.tabs);
+    page.aboutContinuation = aboutToken(doc->root());
     if (V header = first(doc->root(), "pageHeaderViewModel")) {
         Channel& channel = page.channel;
         channel.name = readText(at(at(header, "title"), "dynamicTextViewModel") != nullptr
@@ -498,15 +741,30 @@ core::Result<ChannelPage> parseChannel(std::string_view text) {
         channel.description = readText(at(at(at(header, "description"), "descriptionPreviewViewModel"), "description"));
         V banner = at(at(at(header, "banner"), "imageBannerViewModel"), "image");
         channel.banner = bestImage(at(banner, "sources"), 2560);
+        forEach(at(at(at(header, "title"), "dynamicTextViewModel"), "text"), "attachmentRuns", [&](V runs) {
+            channel.verified = channel.verified || count(runs) > 0;
+        });
     }
     V grid = first(doc->root(), "richGridRenderer");
     forEachOf(grid != nullptr ? grid : doc->root(), {"lockupViewModel", "shortsLockupViewModel"},
               [&](const std::string& key, V lockup) {
         if (auto video = key == "lockupViewModel" ? fromLockup(lockup) : fromShortsLockup(lockup)) {
+            if (video->channelAvatar.empty()) {
+                video->channelAvatar = page.channel.avatar;
+            }
             add(page.videos, std::move(*video));
         }
     });
     page.videos.continuation = continuationOf(grid != nullptr ? grid : doc->root());
+    V chips = at(at(at(grid, "header"), "chipBarViewModel"), "chips");
+    for (std::size_t i = 0; i < count(chips) && i < 20; ++i) {
+        V chip = at(item(chips, i), "chipViewModel");
+        SortChoice sort{json::string(chip, "text"), anyToken(at(chip, "tapCommand")),
+                        json::boolean(chip, "selected", false)};
+        if (!sort.label.empty() && !sort.token.empty()) {
+            page.sorts.push_back(std::move(sort));
+        }
+    }
     return page;
 }
 
@@ -524,6 +782,94 @@ core::Result<VideoPage> parseChannelMore(std::string_view text) {
     page.continuation = continuationOf(doc->root());
     return page;
 }
+
+namespace {
+
+long long milliseconds(V object, const char* key) {
+    V value = at(object, key);
+    return yyjson_is_str(value) ? boundedNumber(json::textOf(value), kMaxSeconds * 1000)
+                                : static_cast<long long>(json::integer(object, key, 0));
+}
+
+void readNextExtras(V root, NextReply& reply) {
+    forEach(at(root, "frameworkUpdates"), "markersList", [&](V list) {
+        if (json::string(list, "markerType") != "MARKER_TYPE_HEATMAP" || !reply.heatmap.empty()) {
+            return;
+        }
+        V markers = at(list, "markers");
+        for (std::size_t i = 0; i < count(markers) && reply.heatmap.size() < 1000; ++i) {
+            V marker = item(markers, i);
+            HeatPoint point;
+            point.start = static_cast<double>(milliseconds(marker, "startMillis")) / 1000.0;
+            point.duration = static_cast<double>(milliseconds(marker, "durationMillis")) / 1000.0;
+            point.intensity = std::min(1.0, std::max(0.0, json::number(marker, "intensityScoreNormalized", 0)));
+            reply.heatmap.push_back(point);
+        }
+        V decoration = item(at(at(list, "markersDecoration"), "timedMarkerDecorations"), 0);
+        if (decoration != nullptr) {
+            reply.mostReplayedAt = static_cast<double>(milliseconds(decoration, "decorationTimeMillis")) / 1000.0;
+        }
+    });
+    V overlay = at(at(root, "playerOverlays"), "playerOverlayRenderer");
+    VideoPage page;
+    forEachOf(at(overlay, "endScreen"), {"endScreenVideoRenderer", "lockupViewModel"},
+              [&](const std::string& key, V value) {
+        auto video = key == "lockupViewModel" ? fromLockup(value) : fromVideoRenderer(value);
+        if (!video) {
+            return;
+        }
+        if (video->channelName.empty()) {
+            video->channelName = readText(at(value, "shortBylineText"));
+            video->channelId = firstChannelId(at(value, "shortBylineText"));
+        }
+        if (video->viewsText.empty()) {
+            video->viewsText = readText(at(value, "shortViewCountText"));
+        }
+        add(page, std::move(*video));
+    });
+    reply.endScreen = std::move(page.items);
+    if (V autoplay = at(at(overlay, "autoplay"), "playerOverlayAutoplayRenderer")) {
+        Video video;
+        video.id = json::string(autoplay, "videoId");
+        video.title = readText(at(autoplay, "videoTitle"));
+        video.channelName = readText(at(autoplay, "byline"));
+        video.channelId = firstChannelId(at(autoplay, "byline"));
+        video.viewsText = readText(at(autoplay, "shortViewCountText"));
+        video.publishedText = readText(at(autoplay, "publishedTimeText"));
+        video.thumbnail = jpegThumbnail(bestImage(at(at(autoplay, "background"), "thumbnails")));
+        forEach(at(autoplay, "thumbnailOverlays"), "thumbnailOverlayTimeStatusRenderer", [&](V status) {
+            video.durationText = readText(at(status, "text"));
+            video.durationSeconds = parseDuration(video.durationText);
+        });
+        if (!video.id.empty()) {
+            reply.upNext.push_back(std::move(video));
+        }
+    }
+    forEach(at(root, "engagementPanels"), "compactInfocardRenderer", [&](V node) {
+        V lockup = at(at(node, "content"), "mediaLockupRenderer");
+        V endpoint = at(lockup, "endpoint");
+        InfoCard card;
+        card.title = readText(at(lockup, "title"));
+        card.subtitle = readText(at(lockup, "subtitle"));
+        card.thumbnail = bestImage(at(first(at(lockup, "thumbnailDetails"), "thumbnail"), "thumbnails"));
+        if (card.thumbnail.empty()) {
+            card.thumbnail = bestImage(first(at(lockup, "thumbnailDetails"), "thumbnails"));
+        }
+        card.videoId = json::string(at(endpoint, "watchEndpoint"), "videoId");
+        card.playlistId = json::string(at(endpoint, "watchEndpoint"), "playlistId");
+        card.channelId = channelBrowseId(endpoint);
+        const std::string browse = json::string(at(endpoint, "browseEndpoint"), "browseId");
+        if (card.playlistId.empty() && browse.rfind("VL", 0) == 0) {
+            card.playlistId = browse.substr(2);
+        }
+        card.url = redirectTarget(json::string(at(endpoint, "urlEndpoint"), "url"));
+        if (!card.title.empty() && reply.cards.size() < 20) {
+            reply.cards.push_back(std::move(card));
+        }
+    });
+}
+
+}  // namespace
 
 core::Result<NextReply> parseNext(std::string_view text) {
     const auto doc = parseJson(text);
@@ -544,6 +890,7 @@ core::Result<NextReply> parseNext(std::string_view text) {
         }
     });
     reply.related = std::move(related.items);
+    reply.relatedContinuation = secondary != nullptr ? continuationOf(secondary) : std::string();
     forEach(doc->root(), "itemSectionRenderer", [&](V section) {
         if (reply.commentsContinuation.empty() &&
             json::string(section, "sectionIdentifier") == "comment-item-section") {
@@ -565,6 +912,21 @@ core::Result<NextReply> parseNext(std::string_view text) {
             at(at(item(at(at(owner, "title"), "runs"), 0), "navigationEndpoint"), "browseEndpoint"), "browseId");
         reply.owner.avatar = bestImage(at(at(owner, "thumbnail"), "thumbnails"), 176);
         reply.owner.subscribersText = readText(at(owner, "subscriberCountText"));
+        reply.owner.verified = verifiedBadge(at(owner, "badges"));
+    }
+    V panels = at(doc->root(), "engagementPanels");
+    for (std::size_t i = 0; i < count(panels); ++i) {
+        V panel = at(item(panels, i), "engagementPanelSectionListRenderer");
+        const std::string id = json::string(panel, "panelIdentifier");
+        if (id != "engagement-panel-comments-section" && id != "comment-item-section") {
+            continue;
+        }
+        V header = at(at(panel, "header"), "engagementPanelTitleHeaderRenderer");
+        reply.commentsCountText = readText(at(header, "contextualInfo"));
+        V sorts = at(first(at(header, "menu"), "sortFilterSubMenuRenderer"), "subMenuItems");
+        reply.commentsTop = anyToken(item(sorts, 0));
+        reply.commentsNewest = anyToken(item(sorts, 1));
+        break;
     }
     // the chapters of the player's bar (the uploader's, else YouTube's own): kept in order of start, from 0
     V bar = at(at(at(at(at(at(doc->root(), "playerOverlays"), "playerOverlayRenderer"), "decoratedPlayerBarRenderer"),
@@ -589,6 +951,7 @@ core::Result<NextReply> parseNext(std::string_view text) {
     if (reply.chapters.size() < 2 || reply.chapters.front().start > 0) {
         reply.chapters.clear();  // one chapter, or not from the start: none worth showing
     }
+    readNextExtras(doc->root(), reply);
     // a live video's chat (not the replay of an ended one's)
     V chat = at(at(at(at(doc->root(), "contents"), "twoColumnWatchNextResults"), "conversationBar"), "liveChatRenderer");
     if (!json::boolean(chat, "isReplay", false)) {
@@ -614,6 +977,12 @@ core::Result<ChatPage> parseLiveChat(std::string_view text) {
             page.waitMs = static_cast<int>(json::integer(data, "timeoutMs", 0));
             break;
         }
+    }
+    if (V send = first(at(chat, "actionPanel"), "sendLiveChatMessageEndpoint")) {
+        page.sendParams = json::string(send, "params");
+        page.sendLimit = boundedInt(json::integer(first(at(chat, "actionPanel"), "liveChatTextInputFieldRenderer"),
+                                                  "maxCharacterLimit", 0),
+                                    0, 10000, 0);
     }
     V actions = at(chat, "actions");
     for (std::size_t i = 0; i < count(actions); ++i) {
@@ -689,6 +1058,14 @@ core::Result<PlayerReply> parsePlayer(std::string_view text) {
             format.audioTrackId = json::string(track, "id");
             format.audioTrackName = json::string(track, "displayName");
             format.drc = json::boolean(entry, "isDrc", false);
+            format.width = boundedInt(json::integer(entry, "width", 0), 0, 100000, 0);
+            format.fps = boundedInt(json::integer(entry, "fps", 0), 0, 1000, 0);
+            format.bitrate = boundedInt(json::integer(entry, "bitrate", 0), 0, 2000000000, 0);
+            format.qualityLabel = json::string(entry, "qualityLabel");
+            const std::string transfer = json::string(at(entry, "colorInfo"), "transferCharacteristics");
+            format.hdr = transfer == "COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084" ||
+                         transfer == "COLOR_TRANSFER_CHARACTERISTICS_ARIB_STD_B67" ||
+                         format.qualityLabel.find("HDR") != std::string::npos;
             reply.formats.push_back(std::move(format));
         }
     }
@@ -836,6 +1213,7 @@ core::Result<VideoPage> parseTiles(std::string_view text) {
         forEach(at(header, "thumbnailOverlays"), "thumbnailOverlayResumePlaybackRenderer", [&](V overlay) {
             video.percentWatched = boundedInt(json::integer(overlay, "percentDurationWatched", -1), -1, 100, -1);
         });
+        readTileMenu(tile, video);
         add(page, std::move(video));
     });
     // the page's own continuation (the list of rows), else the first one found
@@ -1025,12 +1403,93 @@ core::Result<VideoPage> parseChannelPlaylists(std::string_view text) {
     return page;
 }
 
+namespace {
+
+std::string commentAction(V command) {
+    return json::string(first(command, "performCommentActionEndpoint"), "action");
+}
+
+std::string deleteCommentAction(V menu) {
+    std::string action;
+    forEachOf(menu, {"menuServiceItemRenderer", "menuNavigationItemRenderer", "listItemViewModel"},
+              [&](const std::string&, V entry) {
+        const std::string icon = json::string(at(entry, "icon"), "iconType");
+        const std::string image = json::string(item(at(at(entry, "leadingImage"), "sources"), 0), "imageName");
+        if (action.empty() && (icon == "DELETE" || image == "DELETE" || image == "TRASH_CAN")) {
+            action = commentAction(entry);
+        }
+    });
+    return action;
+}
+
+void readTvComments(V section, CommentPage& page) {
+    V contents = at(section, "contents");
+    for (std::size_t i = 0; i < count(contents) && page.items.size() < kMaxItems; ++i) {
+        V entry = item(contents, i);
+        V renderer = at(at(at(entry, "commentThreadRenderer"), "comment"), "commentRenderer");
+        if (renderer == nullptr) {
+            renderer = at(entry, "commentRenderer");
+        }
+        Comment comment;
+        comment.id = json::string(renderer, "commentId");
+        if (comment.id.empty()) {
+            continue;
+        }
+        comment.author = readText(at(renderer, "authorText"));
+        comment.avatar = bestImage(at(at(renderer, "authorThumbnail"), "thumbnails"), 88);
+        comment.text = readText(at(renderer, "contentText"));
+        comment.publishedText = readText(at(renderer, "publishedTimeText"));
+        comment.likesText = readText(at(renderer, "voteCount"));
+        comment.repliesContinuation = anyToken(at(renderer, "detailViewEndpoint"));
+        if (json::integer(renderer, "replyCount", 0) > 0) {
+            comment.repliesText = readText(at(renderer, "repliesCount"));
+        } else {
+            comment.repliesContinuation.clear();
+        }
+        comment.authorChannelId = firstChannelId(at(renderer, "authorEndpoint"));
+        comment.authorIsOwner = json::boolean(renderer, "authorIsChannelOwner", false);
+        comment.own = json::boolean(renderer, "isAuthor", false);
+        comment.authorVerified = verifiedBadge(at(renderer, "authorBadges"));
+        V pinned = at(at(renderer, "pinnedCommentBadge"), "pinnedCommentBadgeRenderer");
+        comment.pinned = pinned != nullptr;
+        comment.pinnedText = readText(at(pinned, "label"));
+        const std::string vote = json::string(renderer, "voteStatus");
+        comment.rating = vote == "LIKE" ? Rating::Like : vote == "DISLIKE" ? Rating::Dislike : Rating::None;
+        V buttons = at(at(renderer, "actionButtons"), "commentActionButtonsRenderer");
+        comment.hearted = json::boolean(at(at(buttons, "creatorHeart"), "creatorHeartRenderer"), "isHearted", false);
+        V like = at(at(buttons, "likeButton"), "toggleButtonRenderer");
+        V dislike = at(at(buttons, "dislikeButton"), "toggleButtonRenderer");
+        comment.likeAction = commentAction(at(like, "defaultServiceEndpoint"));
+        comment.unlikeAction = commentAction(at(like, "toggledServiceEndpoint"));
+        comment.dislikeAction = commentAction(at(dislike, "defaultServiceEndpoint"));
+        comment.undislikeAction = commentAction(at(dislike, "toggledServiceEndpoint"));
+        comment.replyParams =
+            json::string(first(at(buttons, "replyButton"), "createCommentReplyEndpoint"), "createReplyParams");
+        comment.deleteAction = deleteCommentAction(at(renderer, "actionMenu"));
+        page.items.push_back(std::move(comment));
+    }
+    page.continuation =
+        json::string(at(item(at(section, "continuations"), 0), "nextContinuationData"), "continuation");
+    if (V header = first(at(section, "header"), "commentsHeaderRenderer")) {
+        page.countText = readText(at(header, "countText"));
+        page.createParams =
+            json::string(first(at(header, "createRenderer"), "createCommentEndpoint"), "createCommentParams");
+    }
+}
+
+}  // namespace
+
 core::Result<CommentPage> parseComments(std::string_view text) {
     const auto doc = parseJson(text);
     if (!doc) {
         return badReply("comments: not JSON");
     }
     V root = doc->root();
+    CommentPage page;
+    if (V section = at(at(root, "continuationContents"), "itemSectionContinuation")) {
+        readTvComments(section, page);
+        return page;
+    }
     // the texts are entities, found by the comment's key
     std::vector<std::pair<std::string, V>> entities;
     V mutations = at(at(at(root, "frameworkUpdates"), "entityBatchUpdate"), "mutations");
@@ -1038,6 +1497,11 @@ core::Result<CommentPage> parseComments(std::string_view text) {
         V mutation = item(mutations, i);
         if (V payload = at(at(mutation, "payload"), "commentEntityPayload")) {
             entities.emplace_back(json::string(mutation, "entityKey"), payload);
+        }
+        for (const char* kind : {"engagementToolbarStateEntityPayload", "engagementToolbarSurfaceEntityPayload"}) {
+            if (V payload = at(at(mutation, "payload"), kind)) {
+                entities.emplace_back(json::string(mutation, "entityKey"), payload);
+            }
         }
     }
     auto entity = [&](const std::string& key) -> V {
@@ -1048,7 +1512,6 @@ core::Result<CommentPage> parseComments(std::string_view text) {
         }
         return nullptr;
     };
-    CommentPage page;
     auto addComment = [&](V viewModel, V thread) {
         V payload = entity(json::string(viewModel, "commentKey"));
         if (payload == nullptr || page.items.size() >= kMaxItems) {
@@ -1073,6 +1536,26 @@ core::Result<CommentPage> parseComments(std::string_view text) {
         if (comment.repliesContinuation.empty()) {
             comment.repliesText.clear();
         }
+        comment.authorChannelId = json::string(author, "channelId");
+        comment.authorIsOwner = json::boolean(author, "isCreator", false);
+        comment.authorVerified = json::boolean(author, "isVerified", false) || json::boolean(author, "isArtist", false);
+        comment.own = json::boolean(author, "isCurrentUser", false);
+        comment.pinned = at(viewModel, "pinnedText") != nullptr;
+        comment.pinnedText = readText(at(viewModel, "pinnedText"));
+        V state = entity(json::string(viewModel, "toolbarStateKey"));
+        comment.hearted = json::string(state, "heartState") == "TOOLBAR_HEART_STATE_HEARTED";
+        const std::string liked = json::string(state, "likeState");
+        comment.rating = liked == "TOOLBAR_LIKE_STATE_LIKED"      ? Rating::Like
+                         : liked == "TOOLBAR_LIKE_STATE_DISLIKED" ? Rating::Dislike
+                                                                  : Rating::None;
+        V surface = entity(json::string(viewModel, "toolbarSurfaceKey"));
+        comment.likeAction = commentAction(at(surface, "likeCommand"));
+        comment.unlikeAction = commentAction(at(surface, "unlikeCommand"));
+        comment.dislikeAction = commentAction(at(surface, "dislikeCommand"));
+        comment.undislikeAction = commentAction(at(surface, "undislikeCommand"));
+        comment.replyParams =
+            json::string(first(at(surface, "replyCommand"), "createCommentReplyEndpoint"), "createReplyParams");
+        comment.deleteAction = deleteCommentAction(at(surface, "menuCommand"));
         page.items.push_back(std::move(comment));
     };
     forEach(at(root, "onResponseReceivedEndpoints"), "continuationItems", [&](V list) {
@@ -1084,6 +1567,13 @@ core::Result<CommentPage> parseComments(std::string_view text) {
                 addComment(reply, nullptr);
             } else if (V more = at(entry, "continuationItemRenderer")) {
                 page.continuation = continuationToken(more);
+            } else if (V header = at(entry, "commentsHeaderRenderer")) {
+                page.countText = readText(at(header, "commentsCount"));
+                V sorts = at(first(at(header, "sortMenu"), "sortFilterSubMenuRenderer"), "subMenuItems");
+                page.sortTop = anyToken(item(sorts, 0));
+                page.sortNewest = anyToken(item(sorts, 1));
+                page.createParams =
+                    json::string(first(at(header, "createRenderer"), "createCommentEndpoint"), "createCommentParams");
             }
         }
     });
@@ -1104,6 +1594,30 @@ core::Result<VideoState> parseVideoState(std::string_view text) {
     if (V subscribe = first(doc->root(), "subscribeButtonRenderer")) {
         state.subscribed = json::boolean(subscribe, "subscribed");
         state.channelId = json::string(subscribe, "channelId");
+    }
+    if (V bell = first(doc->root(), "subscriptionNotificationToggleButtonRenderer")) {
+        const std::int64_t current = json::integer(bell, "currentStateId", -1);
+        V states = at(bell, "states");
+        for (std::size_t i = 0; i < count(states) && i < 10; ++i) {
+            V entry = item(states, i);
+            V button = at(at(entry, "inlineMenuButton"), "buttonRenderer");
+            const std::string kind = json::string(entry, "notificationState");
+            BellChoice choice;
+            choice.level = kind == "SUBSCRIPTION_NOTIFICATION_STATE_ALL"          ? BellLevel::All
+                           : kind == "SUBSCRIPTION_NOTIFICATION_STATE_OCCASIONAL" ? BellLevel::Personalized
+                           : kind == "SUBSCRIPTION_NOTIFICATION_STATE_OFF"        ? BellLevel::None
+                                                                                  : BellLevel::Unknown;
+            choice.label = readText(at(button, "text"));
+            choice.params = json::string(
+                at(at(button, "serviceEndpoint"), "modifyChannelNotificationPreferenceEndpoint"), "params");
+            if (choice.level == BellLevel::Unknown || choice.params.empty()) {
+                continue;
+            }
+            if (json::integer(entry, "stateId", -2) == current) {
+                state.bell = choice.level;
+            }
+            state.bellChoices.push_back(std::move(choice));
+        }
     }
     return state;
 }
@@ -1205,6 +1719,659 @@ core::Result<Votes> parseVotes(std::string_view text) {
         return badReply("votes: no counts");
     }
     return votes;
+}
+
+core::Result<TileMenu> parseTileMenu(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc || !yyjson_is_obj(doc->root())) {
+        return badReply("tile menu: not an object");
+    }
+    return readMenu(at(doc->root(), "content"));
+}
+
+namespace {
+
+std::string redirectTarget(const std::string& url) {
+    const std::size_t at = url.find("/redirect?");
+    if (at == std::string::npos) {
+        return url;
+    }
+    std::size_t start = url.find('?', at);
+    while (start != std::string::npos && url.compare(start + 1, 2, "q=") != 0) {
+        start = url.find('&', start + 1);
+    }
+    if (start == std::string::npos) {
+        return url;
+    }
+    std::string out;
+    for (std::size_t i = start + 3; i < url.size() && url[i] != '&'; ++i) {
+        const auto hex = [](char c) {
+            return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        };
+        if (url[i] == '%' && i + 2 < url.size() && hex(url[i + 1]) >= 0 && hex(url[i + 2]) >= 0) {
+            out += static_cast<char>(static_cast<unsigned char>(hex(url[i + 1]) * 16 + hex(url[i + 2])));
+            i += 2;
+        } else {
+            out += url[i];
+        }
+    }
+    return out.empty() ? url : core::cleanUtf8(out, 4096);
+}
+
+std::optional<Video> fromGridChannel(V renderer) {
+    auto channel = fromChannelRenderer(renderer);
+    if (channel) {
+        const std::string url = json::string(
+            at(at(renderer, "navigationEndpoint"), "browseEndpoint"), "canonicalBaseUrl");
+        channel->channelName = url.rfind("/@", 0) == 0 ? url.substr(1) : std::string();
+        channel->viewsText = readText(at(renderer, "subscriberCountText"));
+        channel->videoCountText = readText(at(renderer, "videoCountText"));
+    }
+    return channel;
+}
+
+std::optional<Video> fromAnyItem(const std::string& key, V value) {
+    if (key == "lockupViewModel") {
+        auto video = fromLockup(value);
+        return video ? video : fromPlaylistOrMix(value);
+    }
+    if (key == "shortsLockupViewModel") {
+        return fromShortsLockup(value);
+    }
+    if (key == "gridChannelRenderer") {
+        return fromGridChannel(value);
+    }
+    if (key == "channelRenderer") {
+        return fromChannelRenderer(value);
+    }
+    if (key == "gameCardRenderer") {
+        V details = at(at(value, "game"), "gameDetailsRenderer");
+        Video game;
+        game.id = firstChannelId(at(details, "endpoint"));
+        game.title = readText(at(details, "title"));
+        game.thumbnail = bestImage(at(at(details, "boxArt"), "thumbnails"));
+        game.viewsText = readText(at(details, "liveViewersText"));
+        game.isChannel = true;
+        return game.id.empty() ? std::nullopt : std::optional<Video>(std::move(game));
+    }
+    auto video = fromVideoRenderer(value);
+    if (video && video->channelName.empty()) {
+        V byline = at(value, "shortBylineText");
+        if (byline == nullptr) {
+            byline = at(value, "bylineText");
+        }
+        video->channelName = readText(byline);
+        video->channelId = firstChannelId(byline);
+    }
+    return video;
+}
+
+const std::set<std::string>& itemKeys() {
+    static const std::set<std::string> keys{"lockupViewModel",     "videoRenderer",   "gridVideoRenderer",
+                                            "compactVideoRenderer", "channelRenderer", "gridChannelRenderer",
+                                            "shortsLockupViewModel", "videoCardRenderer", "gameCardRenderer"};
+    return keys;
+}
+
+std::optional<Post> readPost(V renderer) {
+    Post post;
+    post.id = json::string(renderer, "postId");
+    if (post.id.empty()) {
+        return std::nullopt;
+    }
+    post.author = readText(at(renderer, "authorText"));
+    post.channelId = firstChannelId(at(renderer, "authorEndpoint"));
+    if (post.channelId.empty()) {
+        post.channelId = firstChannelId(at(renderer, "authorText"));
+    }
+    post.avatar = bestImage(at(at(renderer, "authorThumbnail"), "thumbnails"), 176);
+    post.text = readText(at(renderer, "contentText"));
+    post.publishedText = readText(at(renderer, "publishedTimeText"));
+    post.likesText = readText(at(renderer, "voteCount"));
+    V buttons = at(at(renderer, "actionButtons"), "commentActionButtonsRenderer");
+    V reply = at(at(buttons, "replyButton"), "buttonRenderer");
+    post.commentsText = readText(at(reply, "text"));
+    if (post.commentsText.empty()) {
+        post.commentsText = json::string(at(reply, "accessibility"), "label");
+    }
+    V like = at(at(buttons, "likeButton"), "toggleButtonRenderer");
+    post.likeAction = commentAction(at(like, "defaultServiceEndpoint"));
+    post.unlikeAction = commentAction(at(like, "toggledServiceEndpoint"));
+    const std::string vote = json::string(renderer, "voteStatus");
+    post.rating = vote == "LIKE" ? Rating::Like : vote == "DISLIKE" ? Rating::Dislike : Rating::None;
+    forEach(at(renderer, "publishedTimeText"), "browseEndpoint", [&](V browse) {
+        if (json::string(browse, "browseId") == "FEpost_detail") {
+            post.detailParams = json::string(browse, "params");
+        }
+    });
+    V attachment = at(renderer, "backstageAttachment");
+    forEach(attachment, "backstageImageRenderer", [&](V image) {
+        const std::string url = bestImage(at(at(image, "image"), "thumbnails"), 1100);
+        if (!url.empty() && post.images.size() < 20) {
+            post.images.push_back(url);
+        }
+    });
+    forEachOf(attachment, itemKeys(), [&](const std::string& key, V value) {
+        if (auto video = fromAnyItem(key, value); video && post.attached.size() < 5) {
+            post.attached.push_back(std::move(*video));
+        }
+    });
+    V poll = at(attachment, "pollRenderer");
+    V quiz = at(attachment, "quizRenderer");
+    post.quiz = quiz != nullptr;
+    V ballot = poll != nullptr ? poll : quiz;
+    post.pollVotesText = readText(at(ballot, "totalVotes"));
+    V choices = at(ballot, "choices");
+    for (std::size_t i = 0; i < count(choices) && i < 20; ++i) {
+        V entry = item(choices, i);
+        PollChoice choice;
+        choice.text = readText(at(entry, "text"));
+        choice.image = bestImage(at(at(entry, "image"), "thumbnails"));
+        choice.percentText = readText(at(entry, "votePercentageIfNotSelected"));
+        choice.ratio = json::number(entry, "voteRatioIfNotSelected", -1);
+        choice.correct = json::boolean(entry, "isCorrect", false);
+        post.poll.push_back(std::move(choice));
+    }
+    return post;
+}
+
+std::optional<Post> readPostNode(const std::string& key, V node) {
+    if (key != "sharedPostRenderer") {
+        return readPost(node);
+    }
+    V original = at(at(node, "originalPost"), "backstagePostRenderer");
+    auto post = readPost(original);
+    if (!post) {
+        return std::nullopt;
+    }
+    post->sharedAuthor = std::move(post->author);
+    post->sharedText = std::move(post->text);
+    post->id = json::string(node, "postId");
+    post->author = readText(at(node, "displayName"));
+    post->channelId = firstChannelId(at(node, "endpoint"));
+    post->avatar = bestImage(at(at(node, "thumbnail"), "thumbnails"), 176);
+    post->text = readText(at(node, "content"));
+    post->publishedText = readText(at(node, "publishedTimeText"));
+    post->detailParams =
+        json::string(at(at(node, "navigationEndpoint"), "browseEndpoint"), "params");
+    return post->id.empty() ? std::nullopt : post;
+}
+
+void readPosts(V root, std::vector<Post>& posts) {
+    std::set<std::string> nested;
+    forEach(root, "originalPost", [&](V original) {
+        nested.insert(json::string(at(original, "backstagePostRenderer"), "postId"));
+    });
+    forEachOf(root, {"backstagePostRenderer", "postRenderer", "sharedPostRenderer"},
+              [&](const std::string& key, V node) {
+        if (posts.size() >= kMaxItems ||
+            (key != "sharedPostRenderer" && nested.count(json::string(node, "postId")) != 0)) {
+            return;
+        }
+        if (auto post = readPostNode(key, node)) {
+            posts.push_back(std::move(*post));
+        }
+    });
+}
+
+std::vector<Section> readSections(V root) {
+    std::vector<Section> sections;
+    forEachOf(root, {"shelfRenderer", "richShelfRenderer", "reelShelfRenderer", "horizontalCardListRenderer"},
+              [&](const std::string&, V shelf) {
+        if (sections.size() >= 60) {
+            return;
+        }
+        Section section;
+        section.title = readText(at(shelf, "title"));
+        V browse = at(at(shelf, "endpoint"), "browseEndpoint");
+        if (V header = at(at(shelf, "header"), "richListHeaderRenderer")) {
+            section.title = readText(at(header, "title"));
+            browse = at(at(header, "endpoint"), "browseEndpoint");
+        }
+        section.browseId = json::string(browse, "browseId");
+        section.params = json::string(browse, "params");
+        VideoPage page;
+        for (const char* holder : {"content", "contents", "items", "cards"}) {
+            forEachOf(at(shelf, holder), itemKeys(), [&](const std::string& key, V value) {
+                if (auto video = fromAnyItem(key, value)) {
+                    add(page, std::move(*video));
+                }
+            });
+            readPosts(at(shelf, holder), section.posts);
+        }
+        section.items = std::move(page.items);
+        if (!section.items.empty() || !section.posts.empty()) {
+            sections.push_back(std::move(section));
+        }
+    });
+    return sections;
+}
+
+}  // namespace
+
+core::Result<ChannelHome> parseChannelHome(std::string_view text) {
+    auto page = parseChannel(text);
+    if (!page.ok()) {
+        return page.error();
+    }
+    const auto doc = parseJson(text);
+    ChannelHome home;
+    home.channel = std::move(page.value().channel);
+    home.tabs = std::move(page.value().tabs);
+    home.aboutContinuation = std::move(page.value().aboutContinuation);
+    V contents = at(doc->root(), "contents");
+    if (V player = first(contents, "channelVideoPlayerRenderer")) {
+        Video video;
+        video.id = json::string(player, "videoId");
+        video.title = readText(at(player, "title"));
+        video.channelName = home.channel.name;
+        video.channelAvatar = home.channel.avatar;
+        video.viewsText = readText(at(player, "viewCountText"));
+        video.publishedText = readText(at(player, "publishedTimeText"));
+        if (validVideoId(video.id)) {
+            video.thumbnail = "https://i.ytimg.com/vi/" + video.id + "/hqdefault.jpg";
+            home.featured.push_back(std::move(video));
+        }
+    }
+    home.sections = readSections(contents);
+    return home;
+}
+
+core::Result<ChannelAbout> parseChannelAbout(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("about: not JSON");
+    }
+    V view = first(doc->root(), "aboutChannelViewModel");
+    if (view == nullptr) {
+        return badReply("about: no channel");
+    }
+    ChannelAbout about;
+    about.description = core::cleanUtf8(readText(at(view, "description")), kMaxDescription);
+    about.country = readText(at(view, "country"));
+    about.joinedText = readText(at(view, "joinedDateText"));
+    about.viewsText = readText(at(view, "viewCountText"));
+    about.subscribersText = readText(at(view, "subscriberCountText"));
+    about.videosText = readText(at(view, "videoCountText"));
+    about.url = json::string(view, "canonicalChannelUrl");
+    V links = at(view, "links");
+    for (std::size_t i = 0; i < count(links) && i < 50; ++i) {
+        V entry = at(item(links, i), "channelExternalLinkViewModel");
+        ChannelLink link;
+        link.title = readText(at(entry, "title"));
+        link.text = readText(at(entry, "link"));
+        link.url = redirectTarget(json::string(first(at(entry, "link"), "urlEndpoint"), "url"));
+        if (!link.text.empty() || !link.url.empty()) {
+            about.links.push_back(std::move(link));
+        }
+    }
+    return about;
+}
+
+core::Result<PostPage> parsePosts(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("posts: not JSON");
+    }
+    PostPage page;
+    readPosts(doc->root(), page.items);
+    page.continuation = continuationOf(doc->root());
+    return page;
+}
+
+core::Result<PostDetail> parsePostDetail(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("post: not JSON");
+    }
+    std::vector<Post> posts;
+    readPosts(at(doc->root(), "contents"), posts);
+    if (posts.empty()) {
+        return badReply("post: none");
+    }
+    PostDetail detail;
+    detail.post = std::move(posts.front());
+    forEach(at(doc->root(), "contents"), "itemSectionRenderer", [&](V section) {
+        if (detail.commentsContinuation.empty() &&
+            json::string(section, "sectionIdentifier") == "comment-item-section") {
+            detail.commentsContinuation = anyToken(section);
+        }
+    });
+    return detail;
+}
+
+core::Result<VideoPage> parseItems(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("page: not JSON");
+    }
+    VideoPage page;
+    forEachOf(doc->root(), itemKeys(), [&](const std::string& key, V value) {
+        if (auto video = fromAnyItem(key, value)) {
+            add(page, std::move(*video));
+        }
+    });
+    page.continuation = continuationOf(doc->root());
+    return page;
+}
+
+core::Result<std::vector<TranscriptLine>> parseTranscriptPanel(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("transcript: not JSON");
+    }
+    std::map<long long, long long> ends;
+    forEach(at(doc->root(), "frameworkUpdates"), "timedSyncDataList", [&](V list) {
+        for (std::size_t i = 0; i < count(list) && ends.size() < json::kMaxArray; ++i) {
+            V entry = item(list, i);
+            const auto milliseconds = [&](const char* key) {
+                V value = at(entry, key);
+                return yyjson_is_str(value) ? boundedNumber(json::textOf(value), kMaxSeconds * 1000)
+                                            : static_cast<long long>(json::integer(entry, key, 0));
+            };
+            const long long end = milliseconds("endTimeMs");
+            if (end > 0) {
+                ends[milliseconds("videoTimeMs")] = end;
+            }
+        }
+    });
+    std::vector<TranscriptLine> lines;
+    V content = at(doc->root(), "content");
+    forEach(content, "macroMarkersPanelItemViewModel", [&](V node) {
+        if (lines.size() >= json::kMaxArray) {
+            return;
+        }
+        TranscriptLine line;
+        V entry = at(node, "item");
+        if (V chapter = at(entry, "timelineChapterViewModel")) {
+            line.text = readText(at(chapter, "title"));
+            line.heading = true;
+        } else {
+            line.text = readText(at(first(entry, "transcriptSegmentViewModel"), "simpleText"));
+        }
+        line.start = json::number(first(at(node, "onTap"), "watchEndpoint"), "startTimeSeconds",
+                                  parseDuration(json::string(at(entry, "timelineItemViewModel"), "timestamp")));
+        lines.push_back(std::move(line));
+    });
+    for (TranscriptLine& line : lines) {
+        const auto found = ends.find(static_cast<long long>(line.start * 1000.0 + 0.5));
+        if (!line.heading && found != ends.end()) {
+            line.end = static_cast<double>(found->second) / 1000.0;
+        }
+    }
+    lines.erase(std::remove_if(lines.begin(), lines.end(), [](const TranscriptLine& line) { return line.text.empty(); }),
+                lines.end());
+    std::stable_sort(lines.begin(), lines.end(), [](const TranscriptLine& a, const TranscriptLine& b) {
+        return a.start != b.start ? a.start < b.start : a.heading && !b.heading;
+    });
+    for (std::size_t i = 0; i + 1 < lines.size(); ++i) {
+        if (!lines[i].heading && lines[i].end <= lines[i].start) {
+            lines[i].end = lines[i + 1].start;
+        }
+    }
+    if (lines.empty()) {
+        return core::makeError(core::ErrorKind::NotFound, "transcript: none");
+    }
+    return lines;
+}
+
+core::Result<std::vector<TranscriptLine>> parseTimedText(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc || !yyjson_is_arr(at(doc->root(), "events"))) {
+        return badReply("captions: not json3");
+    }
+    std::vector<TranscriptLine> lines;
+    V events = at(doc->root(), "events");
+    for (std::size_t i = 0; i < count(events) && lines.size() < json::kMaxArray; ++i) {
+        V event = item(events, i);
+        TranscriptLine line;
+        V parts = at(event, "segs");
+        for (std::size_t s = 0; s < count(parts); ++s) {
+            line.text += json::string(item(parts, s), "utf8");
+        }
+        std::replace(line.text.begin(), line.text.end(), '\n', ' ');
+        if (line.text.find_first_not_of(' ') == std::string::npos) {
+            continue;
+        }
+        line.start = json::number(event, "tStartMs", 0) / 1000.0;
+        line.end = line.start + json::number(event, "dDurationMs", 0) / 1000.0;
+        if (!lines.empty() && lines.back().end > line.start) {
+            lines.back().end = line.start;
+        }
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
+core::Result<VideoPage> parseRelatedMore(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("related: not JSON");
+    }
+    VideoPage page;
+    forEachOf(doc->root(), {"lockupViewModel", "compactVideoRenderer"}, [&](const std::string& key, V value) {
+        if (auto video = key == "lockupViewModel" ? fromLockup(value) : fromVideoRenderer(value)) {
+            add(page, std::move(*video));
+        }
+    });
+    page.continuation = continuationOf(doc->root());
+    return page;
+}
+
+core::Result<ExplorePage> parseExplore(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("explore: not JSON");
+    }
+    ExplorePage page;
+    page.title = json::string(at(at(doc->root(), "header"), "pageHeaderRenderer"), "pageTitle");
+    readTabs(doc->root(), page.tabs);
+    V contents = at(doc->root(), "contents");
+    page.sections = readSections(contents);
+    if (page.sections.empty()) {
+        VideoPage flat;
+        forEachOf(contents, itemKeys(), [&](const std::string& key, V value) {
+            if (auto video = fromAnyItem(key, value)) {
+                add(flat, std::move(*video));
+            }
+        });
+        if (!flat.items.empty()) {
+            Section section;
+            section.items = std::move(flat.items);
+            page.sections.push_back(std::move(section));
+        }
+    }
+    page.continuation = continuationOf(contents);
+    return page;
+}
+
+core::Result<HashtagPage> parseHashtag(std::string_view text) {
+    auto videos = parseItems(text);
+    if (!videos.ok()) {
+        return videos.error();
+    }
+    const auto doc = parseJson(text);
+    HashtagPage page;
+    page.videos = std::move(videos.value());
+    V header = at(at(doc->root(), "header"), "pageHeaderRenderer");
+    page.title = json::string(header, "pageTitle");
+    const auto rows = metadataRows(first(header, "contentMetadataViewModel"));
+    page.infoText = rows.empty() ? std::string() : rows[0][0];
+    return page;
+}
+
+core::Result<Mix> parseMix(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("mix: not JSON");
+    }
+    V list = at(at(at(at(doc->root(), "contents"), "twoColumnWatchNextResults"), "playlist"), "playlist");
+    if (list == nullptr) {
+        return core::makeError(core::ErrorKind::NotFound, "mix: none");
+    }
+    Mix mix;
+    mix.id = json::string(list, "playlistId");
+    mix.title = readText(at(list, "title"));
+    mix.endless = json::boolean(list, "isInfinite", false);
+    mix.currentIndex = boundedInt(json::integer(list, "currentIndex", 0), 0, 100000, 0);
+    VideoPage page;
+    forEach(at(list, "contents"), "playlistPanelVideoRenderer", [&](V value) {
+        if (auto video = fromVideoRenderer(value)) {
+            video->setVideoId = json::string(value, "playlistSetVideoId");
+            add(page, std::move(*video));
+        }
+    });
+    mix.items = std::move(page.items);
+    return mix;
+}
+
+void adoptCommentActions(std::vector<Comment>& shown, const std::vector<Comment>& signedIn) {
+    for (Comment& comment : shown) {
+        for (const Comment& own : signedIn) {
+            if (comment.id.empty() || own.id != comment.id) {
+                continue;
+            }
+            comment.rating = own.rating;
+            comment.own = comment.own || own.own;
+            comment.likeAction = own.likeAction;
+            comment.unlikeAction = own.unlikeAction;
+            comment.dislikeAction = own.dislikeAction;
+            comment.undislikeAction = own.undislikeAction;
+            comment.deleteAction = own.deleteAction;
+            comment.replyParams = own.replyParams;
+            break;
+        }
+    }
+}
+
+core::Result<core::Unit> parseActionStatus(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc || !yyjson_is_obj(doc->root())) {
+        return badReply("action: not an object");
+    }
+    V root = doc->root();
+    std::string status = json::string(root, "status");
+    if (status.empty()) {
+        status = json::string(at(root, "actionResult"), "status");
+    }
+    if (status.empty()) {
+        status = json::string(item(at(root, "actionResults"), 0), "status");
+    }
+    if (!status.empty() && status != "STATUS_SUCCEEDED") {
+        return core::makeError(core::ErrorKind::BadResponse, "action: " + status);
+    }
+    return core::Unit{};
+}
+
+core::Result<std::string> parseCreatedPlaylist(std::string_view text) {
+    const auto doc = parseJson(text);
+    const std::string id = doc ? json::string(doc->root(), "playlistId") : std::string();
+    if (id.empty()) {
+        return badReply("playlist/create: no id");
+    }
+    return id;
+}
+
+core::Result<bool> parseHistoryPaused(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc) {
+        return badReply("history: not JSON");
+    }
+    std::optional<bool> paused;
+    forEachOf(doc->root(), {"toggleButtonRenderer", "buttonRenderer", "compactLinkRenderer"},
+              [&](const std::string& key, V button) {
+        if (paused) {
+            return;
+        }
+        if (key == "toggleButtonRenderer") {
+            const bool toggled = json::boolean(button, "isToggled", false);
+            if (first(at(button, "defaultServiceEndpoint"), "pauseWatchHistoryEndpoint") != nullptr) {
+                paused = toggled;
+            } else if (first(at(button, "defaultServiceEndpoint"), "resumeWatchHistoryEndpoint") != nullptr) {
+                paused = !toggled;
+            }
+        } else if (first(button, "resumeWatchHistoryEndpoint") != nullptr) {
+            paused = true;
+        } else if (first(button, "pauseWatchHistoryEndpoint") != nullptr) {
+            paused = false;
+        }
+    });
+    if (!paused) {
+        return core::makeError(core::ErrorKind::NotFound, "history: no pause button");
+    }
+    return *paused;
+}
+
+core::Result<NotificationPage> parseNotifications(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc || !yyjson_is_obj(doc->root())) {
+        return badReply("notifications: not an object");
+    }
+    NotificationPage page;
+    forEach(doc->root(), "notificationRenderer", [&](V node) {
+        if (page.items.size() >= kMaxItems) {
+            return;
+        }
+        Notification entry;
+        V id = at(node, "notificationId");
+        entry.id = yyjson_is_str(id) ? json::textOf(id) : std::to_string(json::integer(node, "notificationId", 0));
+        entry.text = readText(at(node, "shortMessage"));
+        entry.sentText = readText(at(node, "sentTimeText"));
+        entry.avatar = bestImage(at(at(node, "thumbnail"), "thumbnails"), 176);
+        entry.thumbnail = jpegThumbnail(bestImage(at(at(node, "videoThumbnail"), "thumbnails")));
+        entry.read = json::boolean(node, "read", false);
+        V endpoint = at(node, "navigationEndpoint");
+        entry.videoId = json::string(first(endpoint, "watchEndpoint"), "videoId");
+        if (entry.videoId.empty()) {
+            entry.videoId = json::string(first(endpoint, "reelWatchEndpoint"), "videoId");
+        }
+        entry.channelId = firstChannelId(endpoint);
+        entry.hideToken = json::string(first(at(node, "contextualMenu"), "recordNotificationInteractionsEndpoint"),
+                                       "serializedInteractionsRequest");
+        if (!entry.text.empty()) {
+            page.items.push_back(std::move(entry));
+        }
+    });
+    if (V more = first(doc->root(), "continuationItemRenderer")) {
+        page.continuation = json::string(first(more, "getNotificationMenuEndpoint"), "ctoken");
+        if (page.continuation.empty()) {
+            page.continuation = continuationToken(more);
+        }
+    }
+    return page;
+}
+
+core::Result<int> parseUnseenCount(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc || !yyjson_is_obj(doc->root())) {
+        return badReply("notifications: not an object");
+    }
+    V holder = at(doc->root(), "unseenCount") != nullptr
+                   ? doc->root()
+                   : first(doc->root(), "updateNotificationsUnseenCountAction");
+    return boundedInt(json::integer(holder, "unseenCount", 0), 0, 1000000, 0);
+}
+
+core::Result<FeedbackReply> parseFeedback(std::string_view text) {
+    const auto doc = parseJson(text);
+    if (!doc || !yyjson_is_obj(doc->root())) {
+        return badReply("feedback: not an object");
+    }
+    V response = item(at(doc->root(), "feedbackResponses"), 0);
+    FeedbackReply reply;
+    reply.processed = json::boolean(response, "isProcessed", false);
+    V dialog = at(at(response, "followUpDialog"), "dismissalFollowUpRenderer");
+    reply.prompt = readText(at(dialog, "dismissalReasonsPrompt"));
+    V reasons = at(dialog, "reasons");
+    for (std::size_t i = 0; i < count(reasons) && i < 20; ++i) {
+        V reason = at(item(reasons, i), "dismissalReasonTextRenderer");
+        FeedbackChoice choice{readText(at(reason, "text")),
+                              json::string(at(at(reason, "feedback"), "feedbackEndpoint"), "feedbackToken")};
+        if (!choice.title.empty() && !choice.token.empty()) {
+            reply.reasons.push_back(std::move(choice));
+        }
+    }
+    return reply;
 }
 
 }  // namespace playtube::youtube

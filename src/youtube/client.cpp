@@ -6,12 +6,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <random>
 #include <utility>
 
 #include "core/json.hpp"
 #include "core/log.hpp"
 #include "net/url.hpp"
 #include "youtube/parse.hpp"
+#include "youtube/proto.hpp"
 
 namespace playtube::youtube {
 
@@ -65,6 +67,10 @@ const ClientProfile kAndroid{"ANDROID", 3, "20.10.38", kAndroidAgent,
 // "Videos" and "Playlists" tabs of a channel
 const char* const kChannelVideos = "EgZ2aWRlb3PyBgQKAjoA";
 const char* const kChannelPlaylists = "EglwbGF5bGlzdHPyBgQKAkIA";
+const char* const kChannelPosts = "EgVwb3N0c_IGBAoCSgA=";
+const char* const kChannelHome = "EghmZWF0dXJlZPIGBAoCMgA=";
+const char* const kChannelSearch = "EgZzZWFyY2jyBgQKAloA";
+const char* const kTranscriptPanel = "PAmodern_transcript_view";
 const char* const kChannelShorts = "EgZzaG9ydHPyBgUKA5oBAA==";
 const char* const kChannelLives = "EgdzdHJlYW1z8gYECgJ6AA==";
 
@@ -220,6 +226,21 @@ bool Client::reachable(const std::string& url, const std::string& userAgent, con
         PF_LOG_DEBUG("youtube: probe at %lld: %s", at,
                      response.ok() ? ("HTTP " + std::to_string(response.value().status)).c_str()
                                    : response.error().message.c_str());
+        if (response.ok()) {
+            std::size_t made = url.find("&ip=");
+            if (made == std::string::npos) {
+                made = url.find("?ip=");
+            }
+            std::string madeFor;
+            if (made != std::string::npos) {
+                madeFor = url.substr(made + 4, url.find('&', made + 4) - made - 4);
+            }
+            const bool madeForV6 = madeFor.find(':') != std::string::npos || madeFor.find("%3A") != std::string::npos ||
+                                   madeFor.find("%3a") != std::string::npos;
+            const bool fetchedOverV6 = response.value().remoteAddress.find(':') != std::string::npos;
+            PF_LOG_INFO("youtube: file refused: HTTP %ld, address made for IPv%d, fetched over IPv%d",
+                        response.value().status, madeFor.empty() ? 0 : madeForV6 ? 6 : 4, fetchedOverV6 ? 6 : 4);
+        }
     }
     refused = response.ok() && (response.value().status == 403 || response.value().status == 410);
     return ok;
@@ -293,6 +314,23 @@ core::Result<CommentPage> Client::comments(const std::string& continuation, cons
     return parsed<CommentPage>(post(kWeb, "next", {{"continuation", continuation}}, {}, cancel), parseComments);
 }
 
+core::Result<CommentPage> Client::commentsSignedIn(const std::string& continuation, const std::string& accessToken,
+                                                   const core::CancelToken& cancel) const {
+    return parsed<CommentPage>(post(kTv, "next", {{"continuation", continuation}}, accessToken, cancel),
+                               parseComments);
+}
+
+core::Result<TileMenu> Client::tileMenu(const Video& tile, const std::string& accessToken,
+                                        const core::CancelToken& cancel) const {
+    if (tile.menuPanelId.empty() || tile.menuPanelParams.empty()) {
+        return TileMenu{tile.feedbackNotInterested, tile.feedbackDontRecommend, tile.feedbackRemove, tile.channelId,
+                        tile.setVideoId};
+    }
+    return parsed<TileMenu>(post(kTv, "get_panel", {{"panelId", tile.menuPanelId}, {"params", tile.menuPanelParams}},
+                                 accessToken, cancel),
+                            parseTileMenu);
+}
+
 core::Result<VideoPage> Client::channelPlaylists(const std::string& channelId, const core::CancelToken& cancel) const {
     return parsed<VideoPage>(
         post(kWeb, "browse", {{"browseId", channelId}, {"params", kChannelPlaylists}}, {}, cancel),
@@ -311,7 +349,7 @@ core::Result<VideoPage> Client::playlist(const std::string& playlistId, const st
                              parseTiles);
 }
 
-std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHeight, const core::CancelToken& cancel,
+std::optional<Streams> Client::fromClients(const std::string& videoId, const Chooser& choose, const core::CancelToken& cancel,
                                            std::optional<std::string>& reason,
                                            std::optional<core::Error>& failure, bool& setback,
                                            bool& blocked, bool& ageGate,
@@ -372,7 +410,7 @@ std::optional<Streams> Client::fromClients(const std::string& videoId, int maxHe
             continue;
         }
         auto chosen = profile->muxedOnly && !reply.value().live ? muxedStreams(reply.value())
-                                                                 : chooseStreams(reply.value(), maxHeight);
+                                                                 : choose(reply.value());
         bool filesFellBack = false;
         bool refused = false;  // the last file probed answered a refusal (not a network failure)
         if (chosen && !chosen->video.empty() &&
@@ -445,7 +483,7 @@ void Client::dropKept(const std::string& videoId) const {
                 kept_.end());
 }
 
-std::optional<Streams> Client::keptStreams(const std::string& videoId, int maxHeight,
+std::optional<Streams> Client::keptStreams(const std::string& videoId, const Chooser& choose,
                                            const core::CancelToken& cancel) const {
     std::optional<KeptReply> kept;
     {
@@ -459,7 +497,7 @@ std::optional<Streams> Client::keptStreams(const std::string& videoId, int maxHe
     if (!kept) {
         return std::nullopt;
     }
-    auto chosen = chooseStreams(kept->reply, maxHeight);
+    auto chosen = choose(kept->reply);
     if (!chosen || chosen->audio.empty() || !lasting(*chosen)) {
         return std::nullopt;
     }
@@ -475,6 +513,13 @@ std::optional<Streams> Client::keptStreams(const std::string& videoId, int maxHe
     return chosen;
 }
 
+void Client::forgetBlocks() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    restUntil_.clear();
+    visitorRestUntil_ = Time{};
+    visitor_.clear();
+}
+
 bool Client::resting(const ClientProfile* profile) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto found = restUntil_.find(profile);
@@ -483,17 +528,26 @@ bool Client::resting(const ClientProfile* profile) const {
 
 core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight, const std::string& invidious,
                                       const core::CancelToken& cancel) const {
-    if (auto kept = keptStreams(videoId, maxHeight, cancel)) {
+    return streamsBy(
+        videoId, [maxHeight](const PlayerReply& reply) { return chooseStreams(reply, maxHeight); }, maxHeight,
+        invidious, cancel);
+}
+
+core::Result<Streams> Client::streams(const std::string& videoId, const StreamPreference& preference,
+                                      const std::string& invidious, const core::CancelToken& cancel) const {
+    return streamsBy(
+        videoId, [&preference](const PlayerReply& reply) { return chooseStreams(reply, preference); },
+        preference.maxHeight, invidious, cancel);
+}
+
+core::Result<Streams> Client::streamsBy(const std::string& videoId, const Chooser& choose, int maxHeight,
+                                        const std::string& invidious, const core::CancelToken& cancel) const {
+    if (auto kept = keptStreams(videoId, choose, cancel)) {
         PF_LOG_INFO("youtube: %s: the addresses asked before are used again", videoId.c_str());
         return std::move(*kept);
     }
     if (cancel.cancelled()) {
         return cancelled();
-    }
-    bool keptVisitor = false;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        keptVisitor = !visitor_.empty();
     }
     std::optional<std::string> reason;  // set when a client refused (YouTube may give no words)
     std::optional<core::Error> failure;
@@ -506,7 +560,7 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
     }
     std::vector<const ClientProfile*> filesRefused;  // clients that gave addresses, whose files were refused
     bool probeFailed = false;
-    auto chosen = fromClients(videoId, maxHeight, cancel, reason, failure, setback, blocked, ageGate, filesRefused,
+    auto chosen = fromClients(videoId, choose, cancel, reason, failure, setback, blocked, ageGate, filesRefused,
                               probeFailed);
     if (!chosen && !reason && blockedBefore && !filesRefused.empty()) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -520,7 +574,7 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
         std::lock_guard<std::mutex> lock(mutex_);
         visitorRested = now() >= visitorRestUntil_;
     }
-    if (keptVisitor && visitorRested && !ageGate && !cancel.cancelled() && ((!chosen && reason) || fellBack)) {
+    if (visitorRested && !ageGate && !cancel.cancelled() && ((!chosen && reason) || fellBack)) {
         if (chosen) {
             PF_LOG_INFO("youtube: %dp only, trying a new visitor id", chosen->height);
         } else {
@@ -532,7 +586,7 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
         }
         std::optional<std::string> againReason;
         std::optional<core::Error> againFailure;
-        auto again = fromClients(videoId, maxHeight, cancel, againReason, againFailure, setback, blocked, ageGate,
+        auto again = fromClients(videoId, choose, cancel, againReason, againFailure, setback, blocked, ageGate,
                                  filesRefused, probeFailed);
         if (again && (!chosen || again->height > chosen->height || !again->audio.empty())) {
             chosen = std::move(again);
@@ -572,7 +626,7 @@ core::Result<Streams> Client::streams(const std::string& videoId, int maxHeight,
             get(invidious + "/api/v1/videos/" + net::urlEncode(videoId) + "?local=true", kWebAgent, cancel),
             [&](const std::string& body) { return parseInvidious(body, invidious); });
         if (reply.ok()) {
-            if (auto fromInvidious = chooseStreams(reply.value(), maxHeight)) {
+            if (auto fromInvidious = choose(reply.value())) {
                 fromInvidious->userAgent = kWebAgent;
                 fromInvidious->client = "Invidious";
                 return std::move(*fromInvidious);
@@ -770,6 +824,452 @@ core::Result<std::string> Client::accountName(const std::string& accessToken, co
         return core::makeError(core::ErrorKind::BadResponse, "accounts_list: no name");
     }
     return name;
+}
+
+core::Result<ChannelHome> Client::channelHome(const std::string& channelId, const core::CancelToken& cancel) const {
+    auto home = parsed<ChannelHome>(
+        post(kWeb, "browse", {{"browseId", channelId}, {"params", kChannelHome}}, {}, cancel), parseChannelHome);
+    if (home.ok()) {
+        home.value().channel.id = channelId;
+        for (Video& video : home.value().featured) {
+            video.channelId = channelId;
+        }
+    }
+    return home;
+}
+
+core::Result<ChannelAbout> Client::channelAbout(const std::string& aboutContinuation,
+                                                const core::CancelToken& cancel) const {
+    return parsed<ChannelAbout>(post(kWeb, "browse", {{"continuation", aboutContinuation}}, {}, cancel),
+                                parseChannelAbout);
+}
+
+core::Result<PostPage> Client::channelPosts(const std::string& channelId, const core::CancelToken& cancel) const {
+    return parsed<PostPage>(post(kWeb, "browse", {{"browseId", channelId}, {"params", kChannelPosts}}, {}, cancel),
+                            parsePosts);
+}
+
+core::Result<PostPage> Client::channelPostsMore(const std::string& continuation,
+                                                const core::CancelToken& cancel) const {
+    return parsed<PostPage>(post(kWeb, "browse", {{"continuation", continuation}}, {}, cancel), parsePosts);
+}
+
+core::Result<PostDetail> Client::postDetail(const std::string& detailParams, const core::CancelToken& cancel) const {
+    return parsed<PostDetail>(
+        post(kWeb, "browse", {{"browseId", "FEpost_detail"}, {"params", detailParams}}, {}, cancel), parsePostDetail);
+}
+
+core::Result<CommentPage> Client::postComments(const std::string& continuation,
+                                               const core::CancelToken& cancel) const {
+    return parsed<CommentPage>(post(kWeb, "browse", {{"continuation", continuation}}, {}, cancel), parseComments);
+}
+
+core::Result<VideoPage> Client::channelSearch(const std::string& channelId, const std::string& query,
+                                              const core::CancelToken& cancel) const {
+    return parsed<VideoPage>(
+        post(kWeb, "browse", {{"browseId", channelId}, {"params", kChannelSearch}, {"query", query}}, {}, cancel),
+        parseItems);
+}
+
+core::Result<VideoPage> Client::channelSearchMore(const std::string& continuation,
+                                                  const core::CancelToken& cancel) const {
+    return parsed<VideoPage>(post(kWeb, "browse", {{"continuation", continuation}}, {}, cancel), parseItems);
+}
+
+core::Result<std::vector<TranscriptLine>> Client::transcript(const std::string& videoId,
+                                                             const core::CancelToken& cancel) const {
+    const std::string params =
+        proto::params(proto::Message().message(149, proto::Message().text(1, videoId).number(3, 2)));
+    return parsed<std::vector<TranscriptLine>>(
+        post(kWeb, "get_panel", {{"panelId", kTranscriptPanel}, {"params", params}}, {}, cancel),
+        parseTranscriptPanel);
+}
+
+core::Result<std::vector<TranscriptLine>> Client::transcript(const CaptionTrack& track, const std::string& userAgent,
+                                                             const core::CancelToken& cancel) const {
+    std::string url = track.url;
+    const std::size_t at = url.find("&fmt=");
+    if (at != std::string::npos) {
+        const std::size_t end = url.find('&', at + 1);
+        url.erase(at, end == std::string::npos ? std::string::npos : end - at);
+    }
+    return parsed<std::vector<TranscriptLine>>(get(url + "&fmt=json3", userAgent, cancel), parseTimedText);
+}
+
+core::Result<VideoPage> Client::relatedMore(const std::string& continuation, const core::CancelToken& cancel) const {
+    return parsed<VideoPage>(post(kWeb, "next", {{"continuation", continuation}}, {}, cancel), parseRelatedMore);
+}
+
+core::Result<ExplorePage> Client::explore(ExploreTopic topic, const core::CancelToken& cancel) const {
+    const char* id = "UC4R8DWoMoI7CAwX8_LjQHig";
+    switch (topic) {
+        case ExploreTopic::Music: id = "UC-9-kyTW8ZkZNDHQJ6FgpwQ"; break;
+        case ExploreTopic::Gaming: id = "UCOpNcN46UbXVtpKMrmU4Abg"; break;
+        case ExploreTopic::News: id = "UCYfdidRxbB8Qhf0Nx7ioOYw"; break;
+        case ExploreTopic::Live: break;
+        case ExploreTopic::Sports: id = "UCEgdi0XIXXZ-qJOFPf4JSKw"; break;
+        case ExploreTopic::Learning: id = "UCtFRv9O2AHqOZjjynzrv-xg"; break;
+        case ExploreTopic::Fashion: id = "UCrpQ4p1Ql_hG8rKXIKM1MOQ"; break;
+        case ExploreTopic::Courses: id = "FEcourses_destination"; break;
+    }
+    return explorePage(id, {}, cancel);
+}
+
+core::Result<ExplorePage> Client::explorePage(const std::string& browseId, const std::string& params,
+                                              const core::CancelToken& cancel) const {
+    Fields fields{{"browseId", browseId}};
+    if (!params.empty()) {
+        fields.emplace_back("params", params);
+    }
+    return parsed<ExplorePage>(post(kWeb, "browse", fields, {}, cancel), parseExplore);
+}
+
+core::Result<HashtagPage> Client::hashtag(const std::string& tag, const core::CancelToken& cancel) const {
+    const std::string name = !tag.empty() && tag[0] == '#' ? tag.substr(1) : tag;
+    const std::string params =
+        proto::params(proto::Message().message(93, proto::Message().text(1, name).number(3, 1)));
+    return parsed<HashtagPage>(post(kWeb, "browse", {{"browseId", "FEhashtag"}, {"params", params}}, {}, cancel),
+                               parseHashtag);
+}
+
+core::Result<VideoPage> Client::hashtagMore(const std::string& continuation, const core::CancelToken& cancel) const {
+    return parsed<VideoPage>(post(kWeb, "browse", {{"continuation", continuation}}, {}, cancel), parseItems);
+}
+
+core::Result<Mix> Client::mix(const std::string& videoId, const std::string& mixId, int index,
+                              const core::CancelToken& cancel) const {
+    Fields extra;
+    if (index > 0) {
+        extra.emplace_back("playlistIndex", std::to_string(index));
+    }
+    return parsed<Mix>(post(kWeb, "next",
+                            {{"videoId", videoId}, {"playlistId", mixId.empty() ? "RD" + videoId : mixId}}, {}, cancel,
+                            extra),
+                       parseMix);
+}
+
+namespace {
+
+std::string list(const std::string& value) {
+    json::Writer writer;
+    writer.array().value(value).end();
+    return writer.str();
+}
+
+const char* privacyName(Privacy privacy) {
+    return privacy == Privacy::Public ? "PUBLIC" : privacy == Privacy::Unlisted ? "UNLISTED" : "PRIVATE";
+}
+
+core::Error notOffered(const char* what) {
+    return core::makeError(core::ErrorKind::NotFound, std::string(what) + ": YouTube did not offer it");
+}
+
+std::string randomUuid() {
+    static const char* const kHex = "0123456789abcdef";
+    std::random_device device;
+    std::string out;
+    for (int i = 0; i < 36; ++i) {
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            out += '-';
+        } else if (i == 14) {
+            out += '4';
+        } else {
+            const unsigned value = device() & 15u;
+            out += kHex[i == 19 ? (value & 3u) | 8u : value];
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+core::Result<std::string> Client::act(const char* endpoint, const Fields& fields, const std::string& accessToken,
+                                      const core::CancelToken& cancel, const Fields& json) const {
+    if (accessToken.empty()) {
+        return core::makeError(core::ErrorKind::Unauthorized, std::string(endpoint) + ": not signed in");
+    }
+    return post(kTv, endpoint, fields, accessToken, cancel, json);
+}
+
+core::Result<core::Unit> Client::done(const char* endpoint, const Fields& fields, const std::string& accessToken,
+                                      const core::CancelToken& cancel, const Fields& json) const {
+    return parsed<core::Unit>(act(endpoint, fields, accessToken, cancel, json), parseActionStatus);
+}
+
+core::Result<core::Unit> Client::postComment(const std::string& videoId, const std::string& text,
+                                             const std::string& accessToken, const std::string& createParams,
+                                             const core::CancelToken& cancel) const {
+    const std::string params =
+        !createParams.empty()
+            ? createParams
+            : proto::params(proto::Message().text(2, videoId).message(5, proto::Message()).number(10, 7));
+    return done("comment/create_comment", {{"commentText", text}, {"createCommentParams", params}}, accessToken,
+                cancel);
+}
+
+core::Result<core::Unit> Client::replyToComment(const std::string& videoId, const Comment& comment,
+                                                const std::string& text, const std::string& accessToken,
+                                                const core::CancelToken& cancel) const {
+    const std::string params = !comment.replyParams.empty() ? comment.replyParams
+                                                            : proto::params(proto::Message()
+                                                                                .text(2, videoId)
+                                                                                .text(4, comment.id)
+                                                                                .message(5, proto::Message())
+                                                                                .number(10, 7));
+    return done("comment/create_comment_reply", {{"commentText", text}, {"createReplyParams", params}}, accessToken,
+                cancel);
+}
+
+core::Result<core::Unit> Client::rateComment(const std::string& videoId, const Comment& comment, Rating rating,
+                                             const std::string& accessToken, const core::CancelToken& cancel) const {
+    std::string action;
+    if (rating == Rating::None) {
+        if (comment.rating == Rating::None) {
+            return core::Unit{};
+        }
+        action = comment.rating == Rating::Like ? comment.unlikeAction : comment.undislikeAction;
+        if (action.empty()) {
+            return notOffered("comment rating");
+        }
+    } else {
+        action = rating == Rating::Like ? comment.likeAction : comment.dislikeAction;
+        if (action.empty()) {
+            action = proto::params(proto::Message()
+                                       .number(1, rating == Rating::Like ? 5 : 4)
+                                       .number(2, 2)
+                                       .text(3, comment.id)
+                                       .text(5, videoId)
+                                       .text(23, " "));
+        }
+    }
+    return done("comment/perform_comment_action", {}, accessToken, cancel, {{"actions", list(action)}});
+}
+
+core::Result<core::Unit> Client::deleteComment(const Comment& comment, const std::string& accessToken,
+                                               const core::CancelToken& cancel) const {
+    if (comment.deleteAction.empty()) {
+        return notOffered("comment deletion");
+    }
+    return done("comment/perform_comment_action", {}, accessToken, cancel, {{"actions", list(comment.deleteAction)}});
+}
+
+core::Result<std::string> Client::createPlaylist(const std::string& title, Privacy privacy,
+                                                 const std::string& videoId, const std::string& accessToken,
+                                                 const core::CancelToken& cancel) const {
+    const Fields fields{{"title", title}, {"privacyStatus", privacyName(privacy)}};
+    Fields videos;
+    if (!videoId.empty()) {
+        videos.emplace_back("videoIds", list(videoId));
+    }
+    auto body = act("playlist/create", fields, accessToken, cancel, videos);
+    if (!body.ok() && body.error().httpStatus == 400) {
+        body = post(kWeb, "playlist/create", fields, accessToken, cancel, videos);
+    }
+    return parsed<std::string>(body, parseCreatedPlaylist);
+}
+
+core::Result<core::Unit> Client::deletePlaylist(const std::string& playlistId, const std::string& accessToken,
+                                                const core::CancelToken& cancel) const {
+    auto body = act("playlist/delete", {{"playlistId", playlistId}}, accessToken, cancel);
+    if (!body.ok() && body.error().httpStatus == 400) {
+        body = post(kWeb, "playlist/delete", {{"playlistId", playlistId}}, accessToken, cancel);
+    }
+    return parsed<core::Unit>(body, parseActionStatus);
+}
+
+core::Result<core::Unit> Client::editPlaylist(const std::string& playlistId, const std::string& action,
+                                              const std::string& accessToken, const core::CancelToken& cancel) const {
+    const auto body =
+        act("browse/edit_playlist", {{"playlistId", playlistId}}, accessToken, cancel, {{"actions", action}});
+    if (!body.ok()) {
+        return body.error();
+    }
+    const auto doc = json::Document::parse(body.value());
+    if (!doc || json::string(doc->root(), "status") != "STATUS_SUCCEEDED") {
+        return core::makeError(core::ErrorKind::BadResponse, "edit_playlist: not changed");
+    }
+    return core::Unit{};
+}
+
+core::Result<core::Unit> Client::renamePlaylist(const std::string& playlistId, const std::string& title,
+                                                const std::string& accessToken,
+                                                const core::CancelToken& cancel) const {
+    json::Writer action;
+    action.array().object().key("action").value("ACTION_SET_PLAYLIST_NAME").key("playlistName").value(title).end().end();
+    return editPlaylist(playlistId, action.str(), accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::setPlaylistPrivacy(const std::string& playlistId, Privacy privacy,
+                                                    const std::string& accessToken,
+                                                    const core::CancelToken& cancel) const {
+    json::Writer action;
+    action.array().object().key("action").value("ACTION_SET_PLAYLIST_PRIVACY");
+    action.key("playlistPrivacy").value(privacyName(privacy)).end().end();
+    return editPlaylist(playlistId, action.str(), accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::removeFromPlaylist(const std::string& playlistId, const Video& video,
+                                                    const std::string& accessToken,
+                                                    const core::CancelToken& cancel) const {
+    json::Writer action;
+    action.array().object();
+    if (!video.setVideoId.empty()) {
+        action.key("action").value("ACTION_REMOVE_VIDEO").key("setVideoId").value(video.setVideoId);
+    } else {
+        action.key("action").value("ACTION_REMOVE_VIDEO_BY_VIDEO_ID").key("removedVideoId").value(video.id);
+    }
+    action.end().end();
+    return editPlaylist(playlistId, action.str(), accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::movePlaylistVideo(const std::string& playlistId, const std::string& setVideoId,
+                                                   const std::string& neighbourSetVideoId, bool before,
+                                                   const std::string& accessToken,
+                                                   const core::CancelToken& cancel) const {
+    if (setVideoId.empty() || neighbourSetVideoId.empty()) {
+        return notOffered("playlist order");
+    }
+    json::Writer action;
+    action.array().object().key("action").value(before ? "ACTION_MOVE_VIDEO_BEFORE" : "ACTION_MOVE_VIDEO_AFTER");
+    action.key("setVideoId").value(setVideoId);
+    action.key(before ? "movedSetVideoIdSuccessor" : "movedSetVideoIdPredecessor").value(neighbourSetVideoId);
+    action.end().end();
+    return editPlaylist(playlistId, action.str(), accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::savePlaylist(const std::string& playlistId, bool saved,
+                                              const std::string& accessToken, const core::CancelToken& cancel) const {
+    json::Writer target;
+    target.object().key("playlistId").value(playlistId).end();
+    return done(saved ? "like/like" : "like/removelike", {}, accessToken, cancel, {{"target", target.str()}});
+}
+
+core::Result<VideoPage> Client::likedVideos(const std::string& accessToken, const core::CancelToken& cancel) const {
+    return feed("VLLL", accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::removeFromHistory(const Video& tile, const std::string& accessToken,
+                                                   const core::CancelToken& cancel) const {
+    std::string token = tile.feedbackRemove;
+    if (token.empty()) {
+        const auto menu = tileMenu(tile, accessToken, cancel);
+        if (!menu.ok()) {
+            return menu.error();
+        }
+        token = menu.value().remove;
+    }
+    if (token.empty()) {
+        return notOffered("history removal");
+    }
+    const auto reply = sendFeedback(token, accessToken, cancel);
+    if (!reply.ok()) {
+        return reply.error();
+    }
+    if (!reply.value().processed) {
+        return core::makeError(core::ErrorKind::BadResponse, "feedback: not processed");
+    }
+    return core::Unit{};
+}
+
+core::Result<core::Unit> Client::clearHistory(const std::string& accessToken, const core::CancelToken& cancel) const {
+    return done("history/clear_watch_history", {}, accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::clearSearchHistory(const std::string& accessToken,
+                                                    const core::CancelToken& cancel) const {
+    return done("history/clear_search_history", {}, accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::setHistoryPaused(bool paused, const std::string& accessToken,
+                                                  const core::CancelToken& cancel) const {
+    return done(paused ? "history/pause_watch_history" : "history/resume_watch_history", {}, accessToken, cancel);
+}
+
+core::Result<bool> Client::historyPaused(const std::string& accessToken, const core::CancelToken& cancel) const {
+    return parsed<bool>(act("browse", {{"browseId", "FEhistory"}}, accessToken, cancel), parseHistoryPaused);
+}
+
+core::Result<NotificationPage> Client::notifications(const std::string& accessToken,
+                                                     const core::CancelToken& cancel) const {
+    return parsed<NotificationPage>(
+        act("notification/get_notification_menu",
+            {{"notificationsMenuRequestType", "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"}}, accessToken, cancel),
+        parseNotifications);
+}
+
+core::Result<NotificationPage> Client::notificationsMore(const std::string& continuation,
+                                                         const std::string& accessToken,
+                                                         const core::CancelToken& cancel) const {
+    return parsed<NotificationPage>(
+        act("notification/get_notification_menu", {{"ctoken", continuation}}, accessToken, cancel),
+        parseNotifications);
+}
+
+core::Result<int> Client::unseenNotifications(const std::string& accessToken, const core::CancelToken& cancel) const {
+    return parsed<int>(act("notification/get_unseen_count", {}, accessToken, cancel), parseUnseenCount);
+}
+
+core::Result<core::Unit> Client::hideNotification(const Notification& notification, const std::string& accessToken,
+                                                  const core::CancelToken& cancel) const {
+    if (notification.hideToken.empty()) {
+        return notOffered("hiding a notification");
+    }
+    return done("notification/record_interactions",
+                {{"serializedRecordNotificationInteractionsRequest", notification.hideToken}}, accessToken, cancel);
+}
+
+core::Result<core::Unit> Client::setBell(const std::string& channelId, BellLevel level,
+                                         const std::string& accessToken, const core::CancelToken& cancel) const {
+    if (level == BellLevel::Unknown) {
+        return notOffered("notification level");
+    }
+    const std::uint64_t index = level == BellLevel::Personalized ? 1 : level == BellLevel::All ? 2 : 3;
+    const std::string params = proto::params(
+        proto::Message().text(1, channelId).message(2, proto::Message().number(1, index)).number(3, 0).number(4, 4));
+    return done("notification/modify_channel_preference", {{"params", params}}, accessToken, cancel);
+}
+
+core::Result<FeedbackReply> Client::sendFeedback(const std::string& feedbackToken, const std::string& accessToken,
+                                                 const core::CancelToken& cancel) const {
+    if (feedbackToken.empty()) {
+        return notOffered("feedback");
+    }
+    return parsed<FeedbackReply>(
+        act("feedback", {}, accessToken, cancel, {{"feedbackTokens", list(feedbackToken)}}), parseFeedback);
+}
+
+core::Result<ChatPage> Client::liveChatSignedIn(const std::string& continuation, const std::string& accessToken,
+                                                const core::CancelToken& cancel) const {
+    return parsed<ChatPage>(
+        act("live_chat/get_live_chat", {{"continuation", continuation}}, accessToken, cancel), parseLiveChat);
+}
+
+core::Result<core::Unit> Client::sendChatMessage(const std::string& videoId, const std::string& channelId,
+                                                 const std::string& text, const std::string& accessToken,
+                                                 const std::string& sendParams, const core::CancelToken& cancel) const {
+    std::string params = sendParams;
+    if (params.empty()) {
+        const proto::Message ids = proto::Message().text(1, channelId).text(2, videoId);
+        params = proto::base64(
+            proto::params(proto::Message().message(1, proto::Message().message(5, ids)).number(2, 1).number(3, 4)));
+    }
+    json::Writer message;
+    message.object().key("textSegments").array().object().key("text").value(text).end().end().end();
+    const auto body = act("live_chat/send_message", {{"params", params}, {"clientMessageId", randomUuid()}},
+                          accessToken, cancel, {{"richMessage", message.str()}});
+    if (!body.ok()) {
+        return body.error();
+    }
+    const auto doc = json::Document::parse(body.value());
+    bool added = false;
+    yyjson_val* actions = doc ? json::array(doc->root(), "actions") : nullptr;
+    for (std::size_t i = 0; actions != nullptr && i < yyjson_arr_size(actions); ++i) {
+        added = added || json::field(yyjson_arr_get(actions, i), "addChatItemAction") != nullptr;
+    }
+    if (!added) {
+        return core::makeError(core::ErrorKind::BadResponse, "live chat: message not shown");
+    }
+    return core::Unit{};
 }
 
 }  // namespace playtube::youtube

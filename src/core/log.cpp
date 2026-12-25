@@ -7,6 +7,10 @@
 #include <mutex>
 #include <vector>
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 #include "core/boot_trace.hpp"
 #include "core/redact.hpp"
 
@@ -159,6 +163,13 @@ void write(Level level, const char* fmt, ...) {
     if (gStderr) {
         std::fputs(line.c_str(), stderr);
     }
+#ifdef __ANDROID__
+    __android_log_write(level == Level::Error  ? ANDROID_LOG_ERROR
+                        : level == Level::Warn ? ANDROID_LOG_WARN
+                        : level == Level::Info ? ANDROID_LOG_INFO
+                                               : ANDROID_LOG_DEBUG,
+                        "Playtube", line.c_str());
+#endif
 #ifdef PLAYTUBE_PS4
     // also to boot.txt and the kernel log (raw kernel calls): readable even when the log file is not
     static int mirrored = 0;

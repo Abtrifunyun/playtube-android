@@ -41,6 +41,25 @@ core::Result<std::vector<Segment>> parseSegments(std::string_view json);  // Spo
 core::Result<Votes> parseVotes(std::string_view json);
 core::Result<Branding> parseBranding(std::string_view json);  // DeArrow's /api/branding                     // Return YouTube Dislike
 core::Result<PlaybackTracking> parsePlaybackTracking(std::string_view json);  // a player reply's
+core::Result<TileMenu> parseTileMenu(std::string_view json);
+core::Result<ChannelHome> parseChannelHome(std::string_view json);
+core::Result<ChannelAbout> parseChannelAbout(std::string_view json);
+core::Result<PostPage> parsePosts(std::string_view json);
+core::Result<PostDetail> parsePostDetail(std::string_view json);
+core::Result<VideoPage> parseItems(std::string_view json);
+core::Result<VideoPage> parseRelatedMore(std::string_view json);
+core::Result<ExplorePage> parseExplore(std::string_view json);
+core::Result<HashtagPage> parseHashtag(std::string_view json);
+core::Result<Mix> parseMix(std::string_view json);
+void adoptCommentActions(std::vector<Comment>& shown, const std::vector<Comment>& signedIn);
+core::Result<core::Unit> parseActionStatus(std::string_view json);
+core::Result<std::string> parseCreatedPlaylist(std::string_view json);
+core::Result<bool> parseHistoryPaused(std::string_view json);
+core::Result<NotificationPage> parseNotifications(std::string_view json);
+core::Result<int> parseUnseenCount(std::string_view json);
+core::Result<FeedbackReply> parseFeedback(std::string_view json);
+core::Result<std::vector<TranscriptLine>> parseTranscriptPanel(std::string_view json);
+core::Result<std::vector<TranscriptLine>> parseTimedText(std::string_view json);
 std::string parseVisitorData(std::string_view swJsData);  // "" when absent
 std::string parseAccountName(std::string_view json);      // "" when absent
 // Invidious /api/v1/videos/<id>; relative caption URLs are joined to `instance`.

@@ -54,6 +54,140 @@ Streams base(const PlayerReply& reply) {
 
 }  // namespace
 
+namespace {
+
+std::optional<Quality> qualityOf(const Format& f) {
+    if (f.height <= 0 || !starts(f.mimeType, "video/") || f.mimeType.find("mp4a") != std::string::npos ||
+        f.mimeType.find("opus") != std::string::npos || f.mimeType.find("vorbis") != std::string::npos) {
+        return std::nullopt;
+    }
+    Quality quality;
+    if (h264(f)) {
+        quality.codec = VideoCodec::H264;
+    } else if (f.mimeType.find("vp9") != std::string::npos || f.mimeType.find("vp09") != std::string::npos) {
+        quality.codec = VideoCodec::Vp9;
+    } else if (f.mimeType.find("av01") != std::string::npos) {
+        quality.codec = VideoCodec::Av1;
+    } else {
+        return std::nullopt;
+    }
+    int named = 0;
+    for (const char c : f.qualityLabel) {
+        if (c < '0' || c > '9' || named > 100000) {
+            break;
+        }
+        named = named * 10 + (c - '0');
+    }
+    quality.height = named > 0 ? named : f.width > 0 ? std::min(f.width, f.height) : f.height;
+    quality.fps = f.fps > 0 ? f.fps : f.itag == 298 || f.itag == 299 ? 60 : 30;
+    quality.hdr = f.hdr;
+    quality.itag = f.itag;
+    quality.label = !f.qualityLabel.empty()
+                        ? f.qualityLabel
+                        : std::to_string(quality.height) + "p" + (quality.fps > 30 ? std::to_string(quality.fps) : "");
+    quality.width = f.width;
+    quality.pixelHeight = f.height;
+    quality.bitrate = f.bitrate;
+    quality.contentLength = f.contentLength;
+    return quality;
+}
+
+bool better(const Quality& a, const Quality& b, const StreamPreference& wanted) {
+    const bool aFits = a.height <= wanted.maxHeight;
+    const bool bFits = b.height <= wanted.maxHeight;
+    if (aFits != bFits) {
+        return aFits;
+    }
+    if (a.height != b.height) {
+        return aFits ? a.height > b.height : a.height < b.height;
+    }
+    if ((a.fps > 30) != (b.fps > 30)) {
+        return (a.fps > 30) == wanted.preferHighFps;
+    }
+    if (a.hdr != b.hdr) {
+        return a.hdr;
+    }
+    const auto rank = [&](VideoCodec codec) {
+        return std::find(wanted.codecs.begin(), wanted.codecs.end(), codec) - wanted.codecs.begin();
+    };
+    if (a.codec != b.codec) {
+        return rank(a.codec) < rank(b.codec);
+    }
+    return a.bitrate > b.bitrate;
+}
+
+}  // namespace
+
+const char* codecName(VideoCodec codec) {
+    return codec == VideoCodec::Av1 ? "AV1" : codec == VideoCodec::Vp9 ? "VP9" : "H.264";
+}
+
+std::vector<Quality> offeredQualities(const PlayerReply& reply) {
+    std::vector<Quality> list;
+    for (const Format& f : reply.formats) {
+        if (auto quality = qualityOf(f)) {
+            list.push_back(std::move(*quality));
+        }
+    }
+    std::stable_sort(list.begin(), list.end(), [](const Quality& a, const Quality& b) {
+        if (a.height != b.height) {
+            return a.height > b.height;
+        }
+        if (a.fps != b.fps) {
+            return a.fps > b.fps;
+        }
+        return a.hdr != b.hdr ? a.hdr : a.codec > b.codec;
+    });
+    return list;
+}
+
+std::optional<Streams> chooseStreams(const PlayerReply& reply, const StreamPreference& preference) {
+    auto streams = chooseStreams(reply, preference.maxHeight);
+    if (!streams || streams->live || (!streams->hls.empty() && streams->video.empty())) {
+        return streams;
+    }
+    const Format* video = nullptr;
+    std::optional<Quality> chosen;
+    for (const Format& f : reply.formats) {
+        const auto quality = qualityOf(f);
+        if (!quality) {
+            continue;
+        }
+        if (preference.itag != 0 && f.itag == preference.itag) {
+            video = &f;
+            chosen = quality;
+            break;
+        }
+        const bool allowed = std::find(preference.codecs.begin(), preference.codecs.end(), quality->codec) !=
+                             preference.codecs.end();
+        if (!allowed || (quality->hdr && !preference.hdr)) {
+            continue;
+        }
+        if (!chosen || better(*quality, *chosen, preference)) {
+            video = &f;
+            chosen = quality;
+        }
+    }
+    const Format* audio = nullptr;
+    for (const Format& f : reply.formats) {
+        if (stereoAac(f) && (audio == nullptr || (!audio->defaultAudio && f.defaultAudio))) {
+            audio = &f;
+        }
+    }
+    if (video == nullptr || audio == nullptr) {
+        return streams;
+    }
+    if (streams->audio.empty()) {
+        streams = base(reply);
+        streams->audio = audio->url;
+        streams->qualities = offeredQualities(reply);
+    }
+    streams->video = video->url;
+    streams->height = video->height;
+    streams->quality = chosen;
+    return streams;
+}
+
 std::optional<Streams> chooseStreams(const PlayerReply& reply, int maxHeight) {
     if (!reply.playable) {
         return std::nullopt;
@@ -93,6 +227,8 @@ std::optional<Streams> chooseStreams(const PlayerReply& reply, int maxHeight) {
         streams.video = video->url;
         streams.audio = audio->url;
         streams.height = video->height;
+        streams.qualities = offeredQualities(reply);
+        streams.quality = qualityOf(*video);
         if (tracks.size() > 1) {
             std::stable_sort(tracks.begin(), tracks.end(), [](const AudioTrack& a, const AudioTrack& b) {
                 return a.original != b.original ? a.original : a.name < b.name;

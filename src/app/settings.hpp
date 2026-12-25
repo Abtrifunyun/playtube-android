@@ -53,6 +53,13 @@ struct Settings {
     std::string captionLanguage;          // the subtitles last chosen in the player ("fr", "en"), "" none: kept too
     bool largeInterface = true;           // the cards' size: large (three across) or normal (four across)
     std::string logo = "playtube";        // the header's logo: "playtube", or "youtube" (fetched from YouTube)
+    bool backgroundPlay = true;
+    bool autoPip = true;
+    bool wifiDownloads = false;
+    int mobileHeight = 720;
+    int downloadHeight = 0;
+    int breakMinutes = 0;
+    std::string look = "dark";
 };
 
 // The player's scale of a subtitle size (1 for an unknown one).

@@ -16,6 +16,13 @@ struct VideoLayer {
     bool changed = false;  // a new picture since the last frame: upload it
     VideoFit fit = VideoFit::Fit;
     double scale = 1.0;  // of the screen the picture may take (0.8 to 1: TVs that cut the edges)
+    bool placed = false;
+    float left = 0;
+    float top = 0;
+    float width01 = 1;
+    float height01 = 1;
+    bool above = false;
+    unsigned texture = 0;
 };
 
 }  // namespace playtube::platform

@@ -52,6 +52,23 @@ void closeController(SDL_JoystickID instance) {
     }
 }
 
+#ifndef PLAYTUBE_PS4
+bool gPointerOutside = false;
+bool gInBackground = false;
+
+bool mapPointer(Event& event) {
+    float x = 0;
+    float y = 0;
+    const bool inside = windowToFrame(event.x, event.y, x, y);
+    if (event.type == Event::Type::PointerDown) {
+        gPointerOutside = !inside;
+    }
+    event.x = x;
+    event.y = y;
+    return !gPointerOutside;
+}
+#endif
+
 }  // namespace
 
 bool init(const Config& config) {
@@ -69,6 +86,10 @@ bool init(const Config& config) {
         PF_LOG_ERROR("cannot create the data directory %s (errno %d): nothing will be saved", dataDir.c_str(), errno);
     }
     PF_LOG_INFO("startup: SDL");
+#ifdef __ANDROID__
+    SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
+    SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE_PAUSEAUDIO, "0");
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
         PF_LOG_ERROR("SDL_Init failed: %s", SDL_GetError());
         return false;
@@ -80,7 +101,11 @@ bool init(const Config& config) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#ifdef __ANDROID__
+    const Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+#else
     const Uint32 flags = SDL_WINDOW_OPENGL | (config.hidden ? SDL_WINDOW_HIDDEN : 0u);
+#endif
     gWindow = SDL_CreateWindow(core::appTitle(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, config.width,
                                config.height, flags);
     if (gWindow == nullptr) {
@@ -151,10 +176,24 @@ bool pollEvent(Event& out, std::uint32_t nowMs) {
         } else if (event.type == SDL_CONTROLLERDEVICEREMOVED) {
             closeController(event.cdevice.which);
         }
+#ifndef PLAYTUBE_PS4
+        if (event.type == SDL_RENDER_DEVICE_RESET) {
+            resetPresenter();
+        } else if (event.type == SDL_APP_WILLENTERBACKGROUND) {
+            gInBackground = true;
+        } else if (event.type == SDL_APP_DIDENTERFOREGROUND) {
+            gInBackground = false;
+        }
+#endif
         auto translated = gTranslator.translate(event);
         if (!translated) {
             continue;
         }
+#ifndef PLAYTUBE_PS4
+        if ((isPointer(translated->type) || isPinch(translated->type)) && !mapPointer(*translated)) {
+            continue;
+        }
+#endif
         if (auto second = gTranslator.pending()) {
             gPending.push_back(std::move(*second));
         }
@@ -183,6 +222,38 @@ bool pollEvent(Event& out, std::uint32_t nowMs) {
 }
 
 void swap() { SDL_GL_SwapWindow(gWindow); }
+
+#ifndef PLAYTUBE_PS4
+void minimize() {
+    if (gWindow != nullptr) {
+        SDL_MinimizeWindow(gWindow);
+    }
+}
+
+bool inBackground() { return gInBackground; }
+
+void sleepMs(std::uint32_t ms) { SDL_Delay(ms); }
+
+void* glAddress(const char* name) { return SDL_GL_GetProcAddress(name); }
+
+void keepScreenOn(bool on) {
+    static int current = -1;
+    const int wanted = on ? 1 : 0;
+    if (current == wanted) {
+        return;
+    }
+    current = wanted;
+    if (on) {
+        SDL_DisableScreenSaver();
+    } else {
+        SDL_EnableScreenSaver();
+    }
+}
+#endif
+
+#ifndef __ANDROID__
+void haptic() {}
+#endif
 
 Size drawableSize() {
     Size size;

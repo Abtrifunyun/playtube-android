@@ -34,6 +34,16 @@ void swap();
 void presentFrame(const std::uint8_t* rgba, int width, int height, bool changed, const VideoLayer* video = nullptr,
                   int dirtyY0 = 0, int dirtyY1 = -1);
 Size drawableSize();
+#ifndef PLAYTUBE_PS4
+bool windowToFrame(float nx, float ny, float& x, float& y);
+void minimize();
+void keepScreenOn(bool on);
+void resetPresenter();
+void haptic();
+bool inBackground();
+void sleepMs(std::uint32_t ms);
+void* glAddress(const char* name);
+#endif
 std::uint32_t ticksMs();
 std::string systemLanguage();
 // Minutes between the console's local time and UTC at `utcSeconds` (Paris in summer: 120).

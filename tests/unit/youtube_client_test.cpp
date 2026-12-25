@@ -166,27 +166,28 @@ TEST_CASE("client: clients refused by the bot check rest: a blocked connection c
     REQUIRE_FALSE(first.ok());
     CHECK(first.error().kind == core::ErrorKind::Blocked);
     CHECK(first.error().message == "Connectez-vous pour confirmer que vous n'\xC3\xAAtes pas un robot");
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 1);
+    CHECK(yt.requestsTo("/sw.js_data").size() == 2);
 
-    // another video: the first client alone, once more with a new visitor id, then no new id for half an hour
+    // another video: the first client alone, no new visitor id for half an hour
     CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 5 + 1);
     CHECK(yt.requestsTo("/sw.js_data").size() == 2);
     CHECK_FALSE(client.streams("yD1EYj8xct0", 1080).ok());
     CHECK_FALSE(client.streams("dQw4w9WgXcQ", 1080).ok());
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 2);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 5 + 1 + 2);
     CHECK(yt.requestsTo("/sw.js_data").size() == 2);
     CHECK(yt.requestsTo("/youtubei/v1/player").back().clientName == "VISIONOS");
 
     now += std::chrono::minutes(11);  // the rest is over: every client is asked again
     CHECK_FALSE(client.streams("dQw4w9WgXcQ", 1080).ok());
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 2 + 4);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 5 + 1 + 2 + 4);
     CHECK(yt.requestsTo("/sw.js_data").size() == 2);
 
     now += std::chrono::minutes(31);  // and a new visitor id may be tried again
     CHECK_FALSE(client.streams("dQw4w9WgXcQ", 1080).ok());
     CHECK(yt.requestsTo("/sw.js_data").size() == 3);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 2 + 4 + 4 + 1);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 5 + 1 + 2 + 4 + 4 + 1);
 }
 
 TEST_CASE("client: a client refused in the bot check's words rests too, whatever its reply's shape") {
@@ -202,11 +203,11 @@ TEST_CASE("client: a client refused in the bot check's words rests too, whatever
     auto now = std::chrono::steady_clock::now();
     client.setClock([&now] { return now; });
     REQUIRE_FALSE(client.streams("dQw4w9WgXcQ", 1080).ok());
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 1);
     CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2);  // the first client alone, twice (a new id)
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 5 + 1);  // the first client alone
     CHECK_FALSE(client.streams("yD1EYj8xct0", 1080).ok());
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 1);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 5 + 1 + 1);
     CHECK(yt.requestsTo("/youtubei/v1/player").back().clientName == "VISIONOS");
 }
 
@@ -225,17 +226,17 @@ TEST_CASE("client: during a block, clients whose files are refused rest like tho
     auto now = std::chrono::steady_clock::now();
     client.setClock([&now] { return now; });
     CHECK(client.streams("dQw4w9WgXcQ", 1080).error().kind == core::ErrorKind::Blocked);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 3);  // again with a new id, without the one that rests
     const auto second = client.streams("yD1EYj8xct0", 1080);
     REQUIRE_FALSE(second.ok());
     CHECK(second.error().kind == core::ErrorKind::Blocked);
     CHECK(second.error().message == "Connectez-vous pour confirmer que vous n'\xC3\xAAtes pas un robot");
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2);  // the first client alone, twice (a new id)
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 7 + 1);  // the first client alone
     CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 1);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 7 + 1 + 1);
     now += std::chrono::minutes(11);  // the rest is over: every client is asked again
     CHECK(client.streams("yD1EYj8xct0", 1080).error().kind == core::ErrorKind::Blocked);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 2 + 1 + 4);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 7 + 1 + 1 + 4);
 }
 
 TEST_CASE("client: one client resting is a block too: the files refused to the others are not asked again") {
@@ -317,7 +318,9 @@ TEST_CASE("client: one client resting, the others with nothing to play: the bloc
     yt.setPlayer("VISIONOS", yt.playerReply({}));
     yt.setPlayer("IOS", yt.playerReply({18}));
     const auto http = testHttp();
-    const Client client(http, at(yt), "fr", "FR");
+    Client client(http, at(yt), "fr", "FR");
+    auto now = std::chrono::steady_clock::now();
+    client.setClock([&now] { return now; });
     REQUIRE(client.streams("dQw4w9WgXcQ", 1080).ok());  // IOS's 360p; ANDROID_VR rests
     yt.setPlayer("IOS", yt.playerReply({}));
     yt.setPlayer("ANDROID", yt.playerReply({}));
@@ -347,6 +350,7 @@ TEST_CASE("client: one client resting, the others with nothing to play: the bloc
     SUBCASE("a new visitor id brings one back") {
         yt.setPlayer("VISIONOS", yt.playerReply({137, 140}));
         yt.expireVisitor();  // its files refused with the old id
+        now += Client::kVisitorRest + std::chrono::minutes(1);
         const auto back = client.streams("dQw4w9WgXcQ", 1080);
         REQUIRE(back.ok());
         CHECK(back.value().client == "VISIONOS");
@@ -441,7 +445,7 @@ TEST_CASE("client: a resting client that YouTube accepts again plays at once") {
     REQUIRE(streams.ok());
     CHECK(streams.value().client == "VISIONOS");
     CHECK(streams.value().height == 1080);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 1);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 1 + 1);
 }
 
 TEST_CASE("client: a refusal that is not the bot check does not rest the clients") {
@@ -455,7 +459,7 @@ TEST_CASE("client: a refusal that is not the bot check does not rest the clients
     const auto refused = client.streams("dQw4w9WgXcQ", 1080);
     REQUIRE_FALSE(refused.ok());
     CHECK(refused.error().kind == core::ErrorKind::Server);
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 4);
     yt.setPlayer("ANDROID_VR", yt.playerReply({137, 140}));
     const auto other = client.streams("yD1EYj8xct0", 1080);  // every client is asked for another video
     REQUIRE(other.ok());
@@ -531,7 +535,7 @@ TEST_CASE("client: every client refuses: YouTube's reason, or Invidious when set
     const auto refused = client.streams("dQw4w9WgXcQ", 1080);
     REQUIRE_FALSE(refused.ok());
     CHECK(refused.error().message == "Connectez-vous pour confirmer que vous n'\xC3\xAAtes pas un robot");
-    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4);
+    CHECK(yt.requestsTo("/youtubei/v1/player").size() == 4 + 1);
     CHECK(yt.requestsTo("/api/v1/videos/dQw4w9WgXcQ").empty());
 
     const auto invidious = client.streams("dQw4w9WgXcQ", 1080, yt.baseUrl());

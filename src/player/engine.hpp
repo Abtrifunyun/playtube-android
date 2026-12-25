@@ -28,6 +28,7 @@ struct VideoFrame {
 
 struct EngineOptions {
     std::string audioOutput;    // mpv "ao": "sdl" on the PS4, "null" in tests, empty for mpv's default
+    std::string hardwareDecoding;
     std::string fontsDir;       // subtitles: Noto Sans and Noto Sans CJK
     std::string caFile;         // TLS verification of https streams
     bool verifyTls = true;      // false only for a server trusted by its pinned certificate (FFmpeg cannot pin)
@@ -87,6 +88,8 @@ public:
     // 0.5 to 2 (clamped); the voice keeps its pitch (mpv's default). Above what the device decodes, mpv drops
     // pictures and the sound stays in step.
     void setSpeed(double speed);
+    void setLoop(bool loop);
+    void setPictureEnabled(bool enabled);
     double speed() const;
 
     struct State {

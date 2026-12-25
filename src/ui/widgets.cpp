@@ -88,7 +88,7 @@ void Spinner::draw(NVGcontext* vg) const {
     context().redrawNextFrame = true;  // the arc turns with the clock
     const float radius = std::min(frame.width, frame.height) / 2 - 4;
     constexpr float kTurn = 6.2831853f;  // M_PI is not defined in strict C++17 mode
-    const float start = context().timeMs / 1000.0f * kTurn;
+    const float start = static_cast<float>(std::fmod(context().timeMs / 1000.0 * static_cast<double>(kTurn), 6.283185307));
     nvgBeginPath(vg);
     nvgArc(vg, frame.width / 2, frame.height / 2, radius, start, start + 4.2f, NVG_CW);
     nvgStrokeColor(vg, nvgColor(theme().accent));

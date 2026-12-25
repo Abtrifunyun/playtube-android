@@ -60,6 +60,35 @@ public:
     core::Result<ChatPage> liveChat(const std::string& continuation, const core::CancelToken& cancel = {}) const;
     // A page of comments (or of a comment's replies) from a continuation of NextReply or of an earlier page.
     core::Result<CommentPage> comments(const std::string& continuation, const core::CancelToken& cancel = {}) const;
+    core::Result<CommentPage> commentsSignedIn(const std::string& continuation, const std::string& accessToken,
+                                               const core::CancelToken& cancel = {}) const;
+    core::Result<VideoPage> relatedMore(const std::string& continuation, const core::CancelToken& cancel = {}) const;
+    core::Result<ExplorePage> explore(ExploreTopic topic, const core::CancelToken& cancel = {}) const;
+    core::Result<ExplorePage> explorePage(const std::string& browseId, const std::string& params,
+                                          const core::CancelToken& cancel = {}) const;
+    core::Result<HashtagPage> hashtag(const std::string& tag, const core::CancelToken& cancel = {}) const;
+    core::Result<VideoPage> hashtagMore(const std::string& continuation, const core::CancelToken& cancel = {}) const;
+    core::Result<Mix> mix(const std::string& videoId, const std::string& mixId = {}, int index = 0,
+                          const core::CancelToken& cancel = {}) const;
+    core::Result<ChannelHome> channelHome(const std::string& channelId, const core::CancelToken& cancel = {}) const;
+    core::Result<ChannelAbout> channelAbout(const std::string& aboutContinuation,
+                                            const core::CancelToken& cancel = {}) const;
+    core::Result<PostPage> channelPosts(const std::string& channelId, const core::CancelToken& cancel = {}) const;
+    core::Result<PostPage> channelPostsMore(const std::string& continuation,
+                                            const core::CancelToken& cancel = {}) const;
+    core::Result<PostDetail> postDetail(const std::string& detailParams, const core::CancelToken& cancel = {}) const;
+    core::Result<CommentPage> postComments(const std::string& continuation,
+                                           const core::CancelToken& cancel = {}) const;
+    core::Result<VideoPage> channelSearch(const std::string& channelId, const std::string& query,
+                                          const core::CancelToken& cancel = {}) const;
+    core::Result<VideoPage> channelSearchMore(const std::string& continuation,
+                                              const core::CancelToken& cancel = {}) const;
+    core::Result<std::vector<TranscriptLine>> transcript(const std::string& videoId,
+                                                         const core::CancelToken& cancel = {}) const;
+    core::Result<std::vector<TranscriptLine>> transcript(const CaptionTrack& track, const std::string& userAgent,
+                                                         const core::CancelToken& cancel = {}) const;
+    core::Result<TileMenu> tileMenu(const Video& tile, const std::string& accessToken,
+                                    const core::CancelToken& cancel = {}) const;
     // A channel's playlists ("Playlists" tab) and their next pages.
     core::Result<VideoPage> channelPlaylists(const std::string& channelId, const core::CancelToken& cancel = {}) const;
     core::Result<VideoPage> channelPlaylistsMore(const std::string& continuation,
@@ -77,6 +106,9 @@ public:
     // did not help is not tried again for kVisitorRest.
     core::Result<Streams> streams(const std::string& videoId, int maxHeight, const std::string& invidious = {},
                                   const core::CancelToken& cancel = {}) const;
+    core::Result<Streams> streams(const std::string& videoId, const StreamPreference& preference,
+                                  const std::string& invidious = {}, const core::CancelToken& cancel = {}) const;
+    void forgetBlocks() const;
     // SponsorBlock segments of these categories; none when the video has none.
     core::Result<std::vector<Segment>> segments(const std::string& videoId, const std::vector<std::string>& categories,
                                                 const core::CancelToken& cancel = {}) const;
@@ -130,6 +162,69 @@ public:
     core::Result<core::Unit> addToPlaylist(const std::string& playlistId, const std::string& videoId,
                                            const std::string& accessToken, const core::CancelToken& cancel = {}) const;
 
+    core::Result<core::Unit> postComment(const std::string& videoId, const std::string& text,
+                                         const std::string& accessToken, const std::string& createParams = {},
+                                         const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> replyToComment(const std::string& videoId, const Comment& comment,
+                                            const std::string& text, const std::string& accessToken,
+                                            const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> rateComment(const std::string& videoId, const Comment& comment, Rating rating,
+                                         const std::string& accessToken, const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> deleteComment(const Comment& comment, const std::string& accessToken,
+                                           const core::CancelToken& cancel = {}) const;
+
+    core::Result<std::string> createPlaylist(const std::string& title, Privacy privacy, const std::string& videoId,
+                                             const std::string& accessToken,
+                                             const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> deletePlaylist(const std::string& playlistId, const std::string& accessToken,
+                                            const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> renamePlaylist(const std::string& playlistId, const std::string& title,
+                                            const std::string& accessToken,
+                                            const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> setPlaylistPrivacy(const std::string& playlistId, Privacy privacy,
+                                                const std::string& accessToken,
+                                                const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> removeFromPlaylist(const std::string& playlistId, const Video& video,
+                                                const std::string& accessToken,
+                                                const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> movePlaylistVideo(const std::string& playlistId, const std::string& setVideoId,
+                                               const std::string& neighbourSetVideoId, bool before,
+                                               const std::string& accessToken,
+                                               const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> savePlaylist(const std::string& playlistId, bool saved, const std::string& accessToken,
+                                          const core::CancelToken& cancel = {}) const;
+    core::Result<VideoPage> likedVideos(const std::string& accessToken, const core::CancelToken& cancel = {}) const;
+
+    core::Result<core::Unit> removeFromHistory(const Video& tile, const std::string& accessToken,
+                                               const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> clearHistory(const std::string& accessToken, const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> clearSearchHistory(const std::string& accessToken,
+                                                const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> setHistoryPaused(bool paused, const std::string& accessToken,
+                                              const core::CancelToken& cancel = {}) const;
+    core::Result<bool> historyPaused(const std::string& accessToken, const core::CancelToken& cancel = {}) const;
+
+    core::Result<NotificationPage> notifications(const std::string& accessToken,
+                                                 const core::CancelToken& cancel = {}) const;
+    core::Result<NotificationPage> notificationsMore(const std::string& continuation, const std::string& accessToken,
+                                                     const core::CancelToken& cancel = {}) const;
+    core::Result<int> unseenNotifications(const std::string& accessToken,
+                                          const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> hideNotification(const Notification& notification, const std::string& accessToken,
+                                              const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> setBell(const std::string& channelId, BellLevel level, const std::string& accessToken,
+                                     const core::CancelToken& cancel = {}) const;
+
+    core::Result<FeedbackReply> sendFeedback(const std::string& feedbackToken, const std::string& accessToken,
+                                             const core::CancelToken& cancel = {}) const;
+
+    core::Result<ChatPage> liveChatSignedIn(const std::string& continuation, const std::string& accessToken,
+                                            const core::CancelToken& cancel = {}) const;
+    core::Result<core::Unit> sendChatMessage(const std::string& videoId, const std::string& channelId,
+                                             const std::string& text, const std::string& accessToken,
+                                             const std::string& sendParams = {},
+                                             const core::CancelToken& cancel = {}) const;
+
     const Endpoints& endpoints() const { return endpoints_; }
     // The language and region YouTube answers in from now on (any thread).
     void setLocale(std::string hl, std::string gl);
@@ -152,19 +247,28 @@ private:
     core::Result<std::string> post(const ClientProfile& profile, const char* endpoint, const Fields& fields,
                                    const std::string& accessToken, const core::CancelToken& cancel,
                                    const Fields& json = {}) const;
+    core::Result<std::string> act(const char* endpoint, const Fields& fields, const std::string& accessToken,
+                                  const core::CancelToken& cancel, const Fields& json = {}) const;
+    core::Result<core::Unit> done(const char* endpoint, const Fields& fields, const std::string& accessToken,
+                                  const core::CancelToken& cancel, const Fields& json = {}) const;
+    core::Result<core::Unit> editPlaylist(const std::string& playlistId, const std::string& action,
+                                          const std::string& accessToken, const core::CancelToken& cancel) const;
     core::Result<std::string> get(const std::string& url, const std::string& userAgent,
                                   const core::CancelToken& cancel) const;
+    using Chooser = std::function<std::optional<Streams>(const PlayerReply&)>;
+    core::Result<Streams> streamsBy(const std::string& videoId, const Chooser& choose, int maxHeight,
+                                    const std::string& invidious, const core::CancelToken& cancel) const;
     std::string visitorData(const core::CancelToken& cancel) const;
     std::pair<std::string, std::string> locale() const;  // hl, gl
     // `setback`: a client before the chosen one failed (refused, its files refused, no answer); `blocked` is set
     // when the bot check refused one; `filesRefused`: the clients that gave addresses whose files answer 403;
     // `probeFailed`: a file could not be probed (the network, not a refusal)
-    std::optional<Streams> fromClients(const std::string& videoId, int maxHeight, const core::CancelToken& cancel,
+    std::optional<Streams> fromClients(const std::string& videoId, const Chooser& choose, const core::CancelToken& cancel,
                                        std::optional<std::string>& reason, std::optional<core::Error>& failure,
                                        bool& setback, bool& blocked, bool& ageGate,
                                        std::vector<const ClientProfile*>& filesRefused, bool& probeFailed) const;
     // `refused`: the file answered 403 or 410 (false when the network failed)
-    std::optional<Streams> keptStreams(const std::string& videoId, int maxHeight,
+    std::optional<Streams> keptStreams(const std::string& videoId, const Chooser& choose,
                                        const core::CancelToken& cancel) const;
     void dropKept(const std::string& videoId) const;  // with mutex_ held
     void keepReply(const std::string& videoId, const ClientProfile& profile, PlayerReply reply,

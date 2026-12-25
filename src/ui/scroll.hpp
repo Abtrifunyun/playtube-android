@@ -3,6 +3,7 @@
 #include <cmath>
 #include <memory>
 
+#include "ui/kinetic.hpp"
 #include "ui/view.hpp"
 
 namespace playtube::ui {
@@ -22,6 +23,7 @@ public:
     float nearestBottomMargin = 136;
     // > 0 with a Fit height: as tall as its content up to this height
     float maxHeight = 0;
+    bool yieldsAtTop = false;
 
     void setContent(std::unique_ptr<View> content);
     // A focusable row at the top (the navigation bar) that does not count as the first row: the row after it
@@ -34,6 +36,13 @@ public:
     Point contentOffset() const override { return {0, -static_cast<float>(std::round(static_cast<double>(offset_)))}; }
     Point targetContentOffset() const override { return {0, -targetOffset_}; }
     void onDescendantFocused(View* view) override;
+    bool acceptsDrag(bool horizontal, Point at, float delta) override;
+    void dragStart(Point at) override;
+    void dragMove(Point at, Point delta) override;
+    void dragEnd(Point velocity) override;
+    bool stopScroll() override { return kinetic_.stop(); }
+    void jumpTo(float offset);
+    float limit() const { return maxOffset(); }
 
 protected:
     void layout(TextMetrics& metrics) override;
@@ -42,6 +51,9 @@ private:
     void scrollTo(float target);
     float maxOffset() const;
 
+    bool shift(float delta);
+
+    Kinetic kinetic_{[this](float delta) { return shift(-delta); }};
     const View* header_ = nullptr;
     float offset_ = 0;
     float targetOffset_ = 0;

@@ -7,3 +7,8 @@
 compile_commands.json
 .cache/
 __pycache__/
+/deps/
+*.apk
+*.jks
+*.keystore
+PROJECT_BRIEF.txt

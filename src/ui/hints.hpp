@@ -29,4 +29,11 @@ bool navigable(const View* scope);
 // Bottom-left bar, in the order of hintItems.
 void drawHints(NVGcontext* vg, const std::vector<HintItem>& items, float width, float height);
 
+struct HintArea {
+    Rect rect;
+    platform::Action action;
+};
+
+const std::vector<HintArea>& lastHintAreas();
+
 }  // namespace playtube::ui

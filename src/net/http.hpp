@@ -25,6 +25,7 @@ struct HttpResponse {
     long status = 0;
     std::string body;
     std::string contentType;
+    std::string remoteAddress;
 };
 
 struct HttpConfig {

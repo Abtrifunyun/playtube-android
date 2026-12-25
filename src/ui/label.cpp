@@ -7,6 +7,7 @@
 #include "ui/bidi.hpp"
 #include "ui/draw.hpp"
 #include "ui/theme.hpp"
+#include "ui/viewport.hpp"
 
 namespace playtube::ui {
 
@@ -34,7 +35,8 @@ Size Label::measure(Size available, TextMetrics& metrics) {
     for (const auto& line : lines) {
         widest = std::max(widest, metrics.measure(line, style));
     }
-    const Size result{widest + padding.horizontal(),
+    const float slack = viewport().touch && widest > 0 ? 2 : 0;
+    const Size result{widest + slack + padding.horizontal(),
                       metrics.lineHeight(style) * static_cast<float>(lines.size()) + padding.vertical()};
     measured_ = Measured{true,      available.width, style.size,         style.weight, maxLines,
                          padding,   &metrics,        themeGeneration(), result};

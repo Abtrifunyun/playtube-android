@@ -8,6 +8,7 @@
 #include "ui/context.hpp"
 #include "ui/draw.hpp"
 #include "ui/focus.hpp"
+#include "ui/viewport.hpp"
 
 namespace playtube::ui {
 
@@ -119,14 +120,16 @@ Size resolveSize(View& view, Size available, TextMetrics& metrics) {
                      std::max(0.0f, available.height - view.margin.vertical())};
     Size natural;
     if (view.width.mode == SizeMode::Fit || view.height.mode == SizeMode::Fit) {
-        const Size measureSpace{view.width.mode == SizeMode::Fixed ? view.width.value : avail.width,
+        const Size measureSpace{view.width.mode == SizeMode::Fixed
+                                    ? (viewport().touch ? std::min(view.width.value, avail.width) : view.width.value)
+                                    : avail.width,
                                 view.height.mode == SizeMode::Fixed ? view.height.value : avail.height};
         natural = view.measure(measureSpace, metrics);
     }
     Size size;
     switch (view.width.mode) {
     case SizeMode::Fixed:
-        size.width = view.width.value;
+        size.width = viewport().touch ? std::min(view.width.value, avail.width) : view.width.value;
         break;
     case SizeMode::Fill:
         size.width = avail.width;

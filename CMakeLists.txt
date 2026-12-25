@@ -44,6 +44,10 @@ if(PLATFORM_PS4)
     set(PLAYTUBE_TESTS OFF CACHE BOOL "" FORCE)
     set(PLAYTUBE_FUZZ OFF CACHE BOOL "" FORCE)
 endif()
+if(ANDROID)
+    set(PLAYTUBE_TESTS OFF CACHE BOOL "" FORCE)
+    set(PLAYTUBE_FUZZ OFF CACHE BOOL "" FORCE)
+endif()
 
 include(cmake/warnings.cmake)
 
@@ -56,7 +60,9 @@ if(PLAYTUBE_FUZZ)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-find_package(PkgConfig REQUIRED)
+if(NOT ANDROID)
+    find_package(PkgConfig REQUIRED)
+endif()
 find_package(Threads REQUIRED)
 include(cmake/dependencies.cmake)
 
@@ -85,6 +91,9 @@ if(PLATFORM_PS4)
     target_compile_definitions(playtube_base PUBLIC PLAYTUBE_PS4=1)
 endif()
 target_link_libraries(playtube_base PUBLIC Threads::Threads yyjson)
+if(ANDROID)
+    target_link_libraries(playtube_base PUBLIC log)
+endif()
 playtube_set_warnings(playtube_base)
 
 # network: URLs, HTTP over curl, certificate hashing; depends on core only (+ curl, crypto)
@@ -93,7 +102,7 @@ add_library(playtube_net STATIC
     src/net/crypto.cpp
     src/net/http.cpp
 )
-if(PLATFORM_PS4)
+if(PLATFORM_PS4 OR ANDROID)
     target_sources(playtube_net PRIVATE src/net/crypto_mbedtls.cpp)
 else()
     target_sources(playtube_net PRIVATE src/net/crypto_openssl.cpp)
@@ -135,6 +144,10 @@ if(PLATFORM_PS4)
         target_sources(playtube_platform PRIVATE src/platform/ps4/gpu_probe_ps4.cpp)
         target_compile_definitions(playtube_platform PRIVATE PLAYTUBE_GPU_PROBE=1)
     endif()
+elseif(ANDROID)
+    target_sources(playtube_platform PRIVATE src/platform/gl_present.cpp src/platform/android/backend_android.cpp
+        src/platform/android/bridge.cpp src/platform/linux/text_input_linux.cpp)
+    target_link_libraries(playtube_platform PRIVATE playtube_av GLESv2)
 else()
     target_sources(playtube_platform PRIVATE src/platform/gl_present.cpp src/platform/linux/backend_linux.cpp
         src/platform/linux/text_input_linux.cpp)
@@ -168,6 +181,9 @@ add_library(playtube_ui STATIC
     src/ui/application.cpp
     src/ui/nvg_backend.cpp
     src/ui/qr_view.cpp
+    src/ui/touch.cpp
+    src/ui/viewport.cpp
+    src/ui/kinetic.cpp
 )
 target_link_libraries(playtube_ui PUBLIC playtube_platform yyjson playtube_fribidi)
 target_link_libraries(playtube_ui PRIVATE qrcodegen)
@@ -246,9 +262,34 @@ add_library(playtube_core STATIC
     src/app/shell/video_pages.cpp
 )
 target_link_libraries(playtube_core PUBLIC playtube_ui playtube_net playtube_player playtube_youtube)
+if(ANDROID)
+    target_sources(playtube_core PRIVATE
+        src/app/phone/kit.cpp
+        src/app/phone/cards.cpp
+        src/app/phone/feed.cpp
+        src/app/phone/playback.cpp
+        src/app/phone/controls.cpp
+        src/app/phone/watch.cpp
+        src/app/phone/panels.cpp
+        src/app/phone/shorts.cpp
+        src/app/phone/main_screen.cpp
+        src/app/phone/pages.cpp
+        src/app/phone/explore.cpp
+        src/app/phone/library.cpp
+        src/app/phone/settings_page.cpp
+        src/app/phone/actions.cpp
+        src/app/phone/account_actions.cpp
+        src/app/phone/phone.cpp
+    )
+endif()
 playtube_set_warnings(playtube_core)
 
-add_executable(playtube src/main.cpp)
+if(ANDROID)
+    add_library(playtube SHARED src/main.cpp)
+    set_target_properties(playtube PROPERTIES OUTPUT_NAME main)
+else()
+    add_executable(playtube src/main.cpp)
+endif()
 target_link_libraries(playtube PRIVATE playtube_core)
 playtube_set_warnings(playtube)
 if(PLATFORM_PS4)
@@ -264,7 +305,7 @@ if(PLATFORM_PS4)
     include(cmake/ps4_pkg.cmake)
     playtube_add_ps4_pkg(playtube)
 endif()
-if(NOT PLATFORM_PS4)
+if(NOT PLATFORM_PS4 AND NOT ANDROID)
     target_sources(playtube_core PRIVATE src/testing/script.cpp src/testing/image.cpp)
     target_compile_definitions(playtube_core PUBLIC PLAYTUBE_TESTING=1)
     add_executable(playtube_imgdiff src/testing/imgdiff_main.cpp)

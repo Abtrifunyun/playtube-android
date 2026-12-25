@@ -10,6 +10,7 @@ namespace playtube::ui {
 
 VScroll::VScroll() {
     clip = true;
+    touchable = true;
     width = SizeSpec::fill();
     height = SizeSpec::fill();
 }
@@ -48,6 +49,39 @@ void VScroll::layout(TextMetrics& metrics) {
 
 float VScroll::maxOffset() const {
     return std::max(0.0f, contentHeight_ + padding.vertical() - frame.height);
+}
+
+bool VScroll::acceptsDrag(bool horizontal, Point at, float delta) {
+    (void)at;
+    return !horizontal && maxOffset() > 0 && !(yieldsAtTop && delta > 0 && offset_ <= 0);
+}
+
+void VScroll::dragStart(Point at) {
+    (void)at;
+    kinetic_.stop();
+    if (Animator* animator = context().animator) {
+        animator->cancelTarget(&offset_);
+    }
+}
+
+void VScroll::dragMove(Point at, Point delta) {
+    (void)at;
+    shift(-delta.y);
+}
+
+void VScroll::dragEnd(Point velocity) { kinetic_.fling(velocity.y); }
+
+void VScroll::jumpTo(float offset) {
+    dragStart({});
+    shift(offset - offset_);
+}
+
+bool VScroll::shift(float delta) {
+    const float wanted = offset_ + delta;
+    offset_ = std::clamp(wanted, 0.0f, maxOffset());
+    targetOffset_ = offset_;
+    context().redrawNextFrame = true;
+    return offset_ == wanted;
 }
 
 void VScroll::scrollTo(float target) {

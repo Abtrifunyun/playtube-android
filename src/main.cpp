@@ -1,6 +1,9 @@
 #ifdef PLAYTUBE_PS4
 #include <orbis/SystemService.h>
 #endif
+#ifdef __ANDROID__
+#include <SDL_main.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>

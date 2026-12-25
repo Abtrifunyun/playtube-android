@@ -1,5 +1,8 @@
 #include "platform/events.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 namespace playtube::platform {
 
 namespace {
@@ -19,6 +22,7 @@ std::optional<Action> fromKey(SDL_Keycode key) {
         return Action::Confirm;
     case SDLK_ESCAPE:
     case SDLK_BACKSPACE:
+    case SDLK_AC_BACK:
         return Action::Back;
     case SDLK_t:
         return Action::Options;
@@ -79,6 +83,16 @@ std::optional<Event> make(Event::Type type, std::optional<Action> action) {
     return actionEvent(type, *action);
 }
 
+#ifndef PLAYTUBE_PS4
+Event pointerEvent(Event::Type type, const SDL_TouchFingerEvent& finger) {
+    Event event;
+    event.type = type;
+    event.x = finger.x;
+    event.y = finger.y;
+    return event;
+}
+#endif
+
 }  // namespace
 
 Event actionEvent(Event::Type type, Action action) {
@@ -116,6 +130,12 @@ std::optional<Event> EventTranslator::translate(const SDL_Event& event) {
     switch (event.type) {
     case SDL_QUIT:
         return actionEvent(Event::Type::Quit, Action::Confirm);
+#ifdef __ANDROID__
+    case SDL_APP_WILLENTERBACKGROUND:
+        return actionEvent(Event::Type::Background, Action::Confirm);
+    case SDL_APP_DIDENTERFOREGROUND:
+        return actionEvent(Event::Type::Foreground, Action::Confirm);
+#endif
     case SDL_KEYDOWN:
         if (event.key.repeat != 0) {
             return std::nullopt;
@@ -143,9 +163,64 @@ std::optional<Event> EventTranslator::translate(const SDL_Event& event) {
             return stick();
         }
         return std::nullopt;
+#ifndef PLAYTUBE_PS4
+    case SDL_FINGERDOWN:
+        if (pinching_) {
+            return std::nullopt;
+        }
+        if (fingerDown_) {
+            pinching_ = true;
+            second_ = event.tfinger.fingerId;
+            secondX_ = event.tfinger.x;
+            secondY_ = event.tfinger.y;
+            spread_ = spread();
+            return pointerEvent(Event::Type::PinchStart, event.tfinger);
+        }
+        fingerDown_ = true;
+        finger_ = event.tfinger.fingerId;
+        firstX_ = event.tfinger.x;
+        firstY_ = event.tfinger.y;
+        return pointerEvent(Event::Type::PointerDown, event.tfinger);
+    case SDL_FINGERMOTION:
+        if (!fingerDown_) {
+            return std::nullopt;
+        }
+        if (event.tfinger.fingerId == finger_) {
+            firstX_ = event.tfinger.x;
+            firstY_ = event.tfinger.y;
+        } else if (pinching_ && event.tfinger.fingerId == second_) {
+            secondX_ = event.tfinger.x;
+            secondY_ = event.tfinger.y;
+        } else {
+            return std::nullopt;
+        }
+        if (pinching_) {
+            Event pinch = pointerEvent(Event::Type::PinchMove, event.tfinger);
+            pinch.ratio = spread() / spread_;
+            return pinch;
+        }
+        return pointerEvent(Event::Type::PointerMove, event.tfinger);
+    case SDL_FINGERUP:
+        if (pinching_ && (event.tfinger.fingerId == finger_ || event.tfinger.fingerId == second_)) {
+            pinching_ = false;
+            fingerDown_ = false;
+            return pointerEvent(Event::Type::PinchEnd, event.tfinger);
+        }
+        if (!fingerDown_ || event.tfinger.fingerId != finger_) {
+            return std::nullopt;
+        }
+        fingerDown_ = false;
+        return pointerEvent(Event::Type::PointerUp, event.tfinger);
+#endif
     default:
         return std::nullopt;
     }
+}
+
+float EventTranslator::spread() const {
+    const double dx = static_cast<double>(firstX_ - secondX_);
+    const double dy = static_cast<double>(firstY_ - secondY_);
+    return std::max(0.02f, static_cast<float>(std::sqrt(dx * dx + dy * dy)));
 }
 
 std::optional<Event> EventTranslator::pending() {

@@ -27,6 +27,7 @@
 #include "app/shell/screen.hpp"
 #include "app/shell/screens.hpp"
 #include "app/shell/segment_bar.hpp"
+#include "app/shell/touch_pause.hpp"
 #include "net/http.hpp"
 #include "core/file_io.hpp"
 #include "core/data_dir.hpp"
@@ -164,6 +165,9 @@ player::EngineOptions engineOptions(const AppSession& session, const std::string
 #ifdef PLAYTUBE_PS4
     options.audioOutput = "sdl";
     options.decoderThreads = 4;  // of the 6 cores an app gets (the UI uses the others)
+#endif
+#ifdef __ANDROID__
+    options.hardwareDecoding = "mediacodec-copy";
 #endif
     if (session.synchronous || session.fixedClock) {
         options.audioOutput = "null";  // tests
@@ -343,6 +347,9 @@ private:
         middle->horizontal = ui::CrossAlign::Center;
         middle->vertical = ui::CrossAlign::Center;
         spinner_ = middle->add<ui::Spinner>();
+#ifdef __ANDROID__
+        touchPause_ = middle->add<TouchPause>([this] { togglePause(); });
+#endif
 
         shade_ = add<BarShade>();  // under the bar, shown with it
 
@@ -447,13 +454,18 @@ private:
         if (!shown) {  // the focus on the timeline or an icon goes back to the video first: the bar is still shown,
                        // so the screen taking the focus does not bring it back
             if (ui::Application* app = ui::Application::current();
-                app != nullptr && (timelineFocused() || rowFocused())) {
+                app != nullptr && (timelineFocused() || rowFocused() ||
+                                   (touchPause_ != nullptr && app->focus().focused() == touchPause_))) {
                 app->focus().focus(this);
             }
         }
         if (bar_->visible != shown) {
             bar_->visible = shown;
             shade_->visible = shown;
+            markDirty();
+        }
+        if (touchPause_ != nullptr && touchPause_->visible != shown) {
+            touchPause_->visible = shown;
             markDirty();
         }
         if (!shown) {  // the suggestions go with the bar
@@ -613,6 +625,23 @@ private:
         pausedShown_ = paused;
         pauseIcon_->setIcon(paused ? ui::Icon::Play : ui::Icon::Pause);
         pauseIcon_->setLabel(ui::tr(paused ? "player.play" : "player.pause"));
+        if (touchPause_ != nullptr) {
+            touchPause_->setPaused(paused);
+        }
+    }
+
+    bool onTap(ui::Point at) override {
+        (void)at;
+        if (touchPause_ == nullptr) {
+            return false;
+        }
+        const bool busy = rowFocused() || timelineFocused() || suggestionsFocused();
+        if (bar_->visible && !busy && engine_ && !engine_->state().paused) {
+            setBarShown(false);
+        } else {
+            showBar();
+        }
+        return true;
     }
 
     bool rowFocused() const {
@@ -1505,6 +1534,17 @@ private:
         });
     }
 
+    bool playing() const override { return engine_ != nullptr && !engine_->state().paused; }
+
+    void appSuspended() override {
+        if (!engine_ || engine_->state().paused) {
+            return;
+        }
+        engine_->setPaused(true);
+        refreshPause(true);
+        showBar();
+    }
+
     void togglePause() {
         if (!engine_) {
             return;
@@ -2352,6 +2392,7 @@ private:
     ui::Label* nextCountdown_ = nullptr;
     ui::Box* row_ = nullptr;
     ui::IconButton* pauseIcon_ = nullptr;
+    TouchPause* touchPause_ = nullptr;
     ui::IconButton* fromStartIcon_ = nullptr;
     ui::IconButton* repeatIcon_ = nullptr;  // not on a Short
     bool repeatGoesOn_ = false;  // leaving for the list's next video: the repeat stays

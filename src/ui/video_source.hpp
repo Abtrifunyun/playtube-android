@@ -11,6 +11,9 @@ public:
     virtual ~VideoSource() = default;
     virtual bool renderVideo() = 0;  // true: a new picture since the last call
     virtual platform::VideoLayer videoLayer() const = 0;
+    virtual void appSuspended() {}
+    virtual bool playing() const { return true; }
+    virtual bool underUi() const { return true; }
 };
 
 }  // namespace playtube::ui

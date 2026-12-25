@@ -14,6 +14,7 @@ struct Surface;
 // nullptr on failure.
 NVGcontext* createSoftwareCanvas(Surface& surface, int threads = 0);
 void destroySoftwareCanvas(NVGcontext* canvas);
+void resizeSoftwareCanvas(NVGcontext* canvas, int width, int height);
 
 // Optional per-frame clear color: when set before nvgBeginFrame, dirty bands are cleared in parallel by the
 // worker threads and unchanged bands are skipped completely (no clear, no rasterization).

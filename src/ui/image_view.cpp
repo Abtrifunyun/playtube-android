@@ -8,6 +8,7 @@
 #include "ui/animation.hpp"
 #include "ui/context.hpp"
 #include "ui/draw.hpp"
+#include "ui/viewport.hpp"
 
 namespace playtube::ui {
 
@@ -31,8 +32,9 @@ void ImageView::setUrl(std::string url, std::string fallback) {
 
 void ImageView::layout(TextMetrics& metrics) {
     (void)metrics;
-    const int w = static_cast<int>(frame.width);
-    const int h = static_cast<int>(frame.height);
+    const float density = viewport().scale;
+    const int w = static_cast<int>(std::lround(frame.width * density));
+    const int h = static_cast<int>(std::lround(frame.height * density));
     const ImageShape shape = backdrop ? (themedBackdrop ? ImageShape::ThemedBackdrop : ImageShape::Backdrop)
                              : fit == Fit::Cover ? ImageShape::Crop
                                                  : ImageShape::Whole;
@@ -94,16 +96,17 @@ void ImageView::draw(NVGcontext* vg) const {
         const float th = static_cast<float>(texture_->height);
         // a picture cut to the frame's whole-pixel size is shown 1:1, on whole pixels (the CPU renderer copies its
         // rows; the shift is under half a pixel)
-        const bool exact = fit == Fit::Cover && texture_->width == static_cast<int>(frame.width) &&
-                           texture_->height == static_cast<int>(frame.height);
+        const float density = viewport().scale;
+        const bool exact = fit == Fit::Cover && texture_->width == static_cast<int>(std::lround(frame.width * density)) &&
+                           texture_->height == static_cast<int>(std::lround(frame.height * density));
         float shift[2] = {0, 0};
         float xform[6];
         nvgCurrentTransform(vg, xform);
-        if (exact && xform[0] == 1 && xform[1] == 0 && xform[2] == 0 && xform[3] == 1) {
-            shift[0] = static_cast<float>(std::round(static_cast<double>(xform[4]))) - xform[4];
-            shift[1] = static_cast<float>(std::round(static_cast<double>(xform[5]))) - xform[5];
+        if (exact && xform[0] == density && xform[1] == 0 && xform[2] == 0 && xform[3] == density) {
+            shift[0] = (static_cast<float>(std::round(static_cast<double>(xform[4]))) - xform[4]) / density;
+            shift[1] = (static_cast<float>(std::round(static_cast<double>(xform[5]))) - xform[5]) / density;
         }
-        const float scale = exact ? 1.0f
+        const float scale = exact ? 1.0f / density
                             : fit == Fit::Cover ? std::max(frame.width / tw, frame.height / th)
                                                 : std::min(frame.width / tw, frame.height / th);
         const float pw = tw * scale;

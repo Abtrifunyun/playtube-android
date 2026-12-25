@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_search"
+        android:shortcutId="search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="playtube://tab/search"
+            android:targetClass="personal.playtube.android.PlaytubeActivity"
+            android:targetPackage="personal.playtube.android" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shorts"
+        android:shortcutId="shorts"
+        android:shortcutShortLabel="@string/shortcut_shorts">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="playtube://tab/shorts"
+            android:targetClass="personal.playtube.android.PlaytubeActivity"
+            android:targetPackage="personal.playtube.android" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_subscriptions"
+        android:shortcutId="subscriptions"
+        android:shortcutShortLabel="@string/shortcut_subscriptions">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="playtube://tab/subscriptions"
+            android:targetClass="personal.playtube.android.PlaytubeActivity"
+            android:targetPackage="personal.playtube.android" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_download"
+        android:shortcutId="downloads"
+        android:shortcutShortLabel="@string/shortcut_downloads">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="playtube://tab/downloads"
+            android:targetClass="personal.playtube.android.PlaytubeActivity"
+            android:targetPackage="personal.playtube.android" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>

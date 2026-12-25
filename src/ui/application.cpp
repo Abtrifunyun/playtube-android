@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "core/utf.hpp"
+#include "platform/platform.hpp"
 #include "ui/context.hpp"
 #include "ui/draw.hpp"
 #include "ui/halo.hpp"
@@ -15,12 +16,22 @@
 #include "ui/i18n.hpp"
 #include "ui/label.hpp"
 #include "ui/list.hpp"
+#include "ui/touch.hpp"
+#include "ui/kinetic.hpp"
+#include "ui/viewport.hpp"
 
 namespace playtube::ui {
 
 namespace {
 
 Application* gCurrent = nullptr;
+
+void markAll(View& view) {
+    view.markDirty();
+    for (const auto& child : view.children()) {
+        markAll(*child);
+    }
+}
 
 }  // namespace
 
@@ -76,7 +87,7 @@ void Application::setBackgroundImage(int imageId, int width, int height) {
 }
 
 Color Application::clearColor() const {
-    if (videoSource_ != nullptr) {
+    if (videoSource_ != nullptr && videoSource_->underUi()) {
         return {0, 0, 0, 0};
     }
     return withAlpha(theme().background, 255);
@@ -91,6 +102,85 @@ bool Application::backgroundShown() const {
 }
 
 Screen* Application::top() const { return screens_.empty() ? nullptr : screens_.back(); }
+
+void Application::resize(Size size) {
+    screen_ = size;
+    cancelTouch();
+    markAll(*root_);
+    redraw_ = true;
+}
+
+void Application::setDock(std::unique_ptr<View> dock) {
+    if (dock_ != nullptr) {
+        root_->takeChild(dock_).reset();
+        dock_ = nullptr;
+    }
+    if (dock) {
+        dock_ = root_->addChild(std::move(dock));
+    }
+    redraw_ = true;
+}
+
+void Application::setDockShown(bool shown) {
+    if (dock_ != nullptr && dock_->visible != shown) {
+        dock_->visible = shown;
+        root_->markDirty();
+        redraw_ = true;
+    }
+}
+
+void Application::setFloating(std::unique_ptr<Screen> screen) {
+    if (floating_ != nullptr) {
+        Screen* leaving = floating_;
+        closeModalsOf(leaving);
+        leaving->onHide();
+        floating_ = nullptr;
+        floatingFront_ = false;
+        root_->takeChild(leaving).reset();
+        coverScreens(false);
+    }
+    if (screen) {
+        floating_ = static_cast<Screen*>(root_->addChild(std::move(screen)));
+        floating_->onShow();
+    }
+    refocus();
+}
+
+void Application::setFloatingFront(bool front) {
+    if (floating_ == nullptr || floatingFront_ == front) {
+        return;
+    }
+    floatingFront_ = front;
+    cancelTouch();
+    refocus();
+}
+
+void Application::coverScreens(bool covered) {
+    if (screenLayer_->opacity != (covered ? 0.0f : 1.0f)) {
+        screenLayer_->opacity = covered ? 0.0f : 1.0f;
+        redraw_ = true;
+    }
+}
+
+std::vector<View*> Application::touchRoots() const {
+    if (!modals_.empty()) {
+        return {modals_.back().view};
+    }
+    std::vector<View*> roots;
+    if (floating_ != nullptr) {
+        roots.push_back(floating_);
+        if (floatingFront_) {
+            return roots;
+        }
+    }
+    if (dock_ != nullptr && dock_->visible) {
+        roots.push_back(dock_);
+    }
+    if (top() != nullptr) {
+        roots.push_back(top());
+    }
+    return roots;
+}
 
 Screen* Application::push(std::unique_ptr<Screen> screen) {
     if (Screen* previous = top()) {
@@ -145,6 +235,9 @@ Screen* Application::replace(std::unique_ptr<Screen> screen) {
 }
 
 void Application::closeScreens() {
+    if (!viewport().touch) {
+        setFloating(nullptr);
+    }
     while (!modals_.empty()) {
         closeModal();
     }
@@ -177,7 +270,7 @@ Screen* Application::replaceTop(std::unique_ptr<Screen> screen) {
 void Application::showModal(std::unique_ptr<View> modal, View* returnFocus) {
     modal->width = SizeSpec::fill();
     modal->height = SizeSpec::fill();
-    modals_.push_back({root_->addChild(std::move(modal)), top(), returnFocus});
+    modals_.push_back({root_->addChild(std::move(modal)), front(), returnFocus});
     refocus();
 }
 
@@ -214,7 +307,7 @@ void Application::closeModalsOf(const Screen* screen) {
 
 void Application::refocus() {
     redraw_ = true;
-    View* scope = !modals_.empty() ? modals_.back().view : static_cast<View*>(top());
+    View* scope = !modals_.empty() ? modals_.back().view : static_cast<View*>(front());
     focus_.setScope(scope);
     if (scope != nullptr) {
         root_->place({0, 0, screen_.width, screen_.height}, services_.metrics);
@@ -243,9 +336,16 @@ void Application::requestText(const platform::TextInputRequest& request,
     auto overlay = std::make_unique<Stack>();
     overlay->background = theme().scrim;
     overlay->horizontal = CrossAlign::Center;
+#ifdef __ANDROID__
+    overlay->vertical = CrossAlign::Start;
+#else
     overlay->vertical = CrossAlign::Center;
+#endif
     overlay->name = "editor";
     auto* card = overlay->add<Box>(Axis::Column);
+#ifdef __ANDROID__
+    card->margin.top = 36;
+#endif
     card->width = SizeSpec::fixed(900);
     card->padding = Insets::all(theme().spacingXl);
     card->gap = theme().spacingM;
@@ -286,6 +386,22 @@ void Application::finishEditing(bool accepted) {
 
 void Application::handle(const platform::Event& event) {
     redraw_ = true;
+    if (platform::isPointer(event.type) || platform::isPinch(event.type)) {
+        platform::Event scaled = event;
+        scaled.x /= viewport().scale;
+        scaled.y /= viewport().scale;
+        handlePointer(*this, scaled);
+        return;
+    }
+    if (event.type == platform::Event::Type::Foreground) {
+        return;
+    }
+    if (event.type == platform::Event::Type::Background) {
+        if (videoSource_ != nullptr) {
+            videoSource_->appSuspended();
+        }
+        return;
+    }
     repeating_ = false;
     if (event.type == platform::Event::Type::ActionDown || event.type == platform::Event::Type::ActionUp) {
         bool& held = held_[static_cast<int>(event.action)];
@@ -305,17 +421,26 @@ void Application::handle(const platform::Event& event) {
     if (event.type != platform::Event::Type::ActionDown) {
         return;
     }
+    if (viewport().touch && event.action != platform::Action::Back) {
+        focus_.setQuiet(false);
+    }
     if (focus_.dispatch(event.action)) {
         return;
     }
     if (event.action == platform::Action::Back) {
         if (!modals_.empty()) {
             closeModal();
+#ifdef __ANDROID__
+        } else if (screens_.size() <= 1) {
+            platform::minimize();
+#endif
         } else {
             pop();
         }
     }
 }
+
+void Application::backPressed() { handle(platform::actionEvent(platform::Event::Type::ActionDown, platform::Action::Back)); }
 
 void Application::after(float delayMs, std::function<void()> action, const core::CancelToken& token) {
     timers_.push_back({delayMs, nullptr, std::move(action), token});
@@ -337,28 +462,39 @@ void Application::update(float dtMs) {
         redraw_ = true;  // includes the tick that ends an animation
     }
     animator_.tick(dtMs);
+    const bool scrolling = Kinetic::tickAll(dtMs) || ctx.redrawNextFrame;
+    if (scrolling || tickTouch(*this, dtMs)) {
+        redraw_ = true;
+    }
     if (services_.images != nullptr && services_.images->uploadPending() > 0) {
         redraw_ = true;
     }
     if (!timers_.empty()) {
-        std::vector<Timer> due;
-        for (auto it = timers_.begin(); it != timers_.end();) {
-            it->leftMs -= dtMs;
-            if (it->token.cancelled()) {
-                it = timers_.erase(it);
-            } else if (it->leftMs <= 0) {
-                due.push_back(std::move(*it));
-                it = timers_.erase(it);
-            } else {
+        for (Timer& timer : timers_) {
+            timer.leftMs -= dtMs;
+        }
+        std::size_t most = timers_.size();
+        while (most-- > 0) {
+            auto due = timers_.end();
+            for (auto it = timers_.begin(); it != timers_.end();) {
+                if (it->token.cancelled()) {
+                    it = timers_.erase(it);
+                    due = timers_.end();
+                    it = timers_.begin();
+                    continue;
+                }
+                if (it->leftMs <= 0 && (due == timers_.end() || it->leftMs < due->leftMs)) {
+                    due = it;
+                }
                 ++it;
             }
-        }
-        std::stable_sort(due.begin(), due.end(), [](const Timer& a, const Timer& b) { return a.leftMs < b.leftMs; });
-        for (Timer& timer : due) {
-            if (!timer.token.cancelled()) {
-                timer.action();  // may add timers
-                redraw_ = true;
+            if (due == timers_.end()) {
+                break;
             }
+            const std::function<void()> action = std::move(due->action);
+            timers_.erase(due);
+            action();
+            redraw_ = true;
         }
     }
     if (toastLeftMs_ > 0) {
@@ -379,7 +515,7 @@ void Application::update(float dtMs) {
     if (root_->needsLayout()) {
         redraw_ = true;
         root_->place({0, 0, screen_.width, screen_.height}, services_.metrics);
-    } else if (wasAnimating) {
+    } else if (wasAnimating || scrolling) {
         VirtualList::syncAll(services_.metrics);
     }
     // focus ring: glides from the previous focus to the new one (from the new one itself after a screen that had the
@@ -411,7 +547,7 @@ void Application::markDrawn() {
 // A screen that has the focus itself (the player: its picture, nothing in it focused) shows no frame: around the
 // whole screen it would only be a frame flying to the screen's edges.
 bool Application::focusRingShown() const {
-    return ringView_ != nullptr && !ringOnScreen_ && !ringView_->drawsOwnFocus && ringView_ != editor_ &&
+    return !focus_.quiet() && ringView_ != nullptr && !ringOnScreen_ && !ringView_->drawsOwnFocus && ringView_ != editor_ &&
            !(editor_ != nullptr && editor_->isAncestorOf(ringView_));
 }
 
@@ -436,6 +572,11 @@ void Application::draw(NVGcontext* vg) const {
         nvgStrokeWidth(vg, theme().focusRingWidth);
         nvgStroke(vg);
     }
+    if (viewport().touch) {
+        drawTouch(vg, *this);
+        drawToast(vg);
+        return;
+    }
     if (toastLeftMs_ > 0 && !toastText_.empty()) {
         nvgFontFace(vg, fontFace(FontWeight::Regular));
         nvgFontSize(vg, theme().fontBody);
@@ -458,6 +599,43 @@ void Application::draw(NVGcontext* vg) const {
     if (scope != nullptr && !scope->hidesHints) {
         drawHints(vg, hintItems(focus_.actionChain(), navigable(scope), !modals_.empty() || screens_.size() > 1),
                   screen_.width, screen_.height);
+    }
+}
+
+void Application::drawToast(NVGcontext* vg) const {
+    if (toastLeftMs_ <= 0 || toastText_.empty()) {
+        return;
+    }
+    const FontStyle style{theme().fontBody, FontWeight::Regular};
+    const float margin = theme().spacingL;
+    const float inner = std::min(screen_.width - 2 * margin, 900.0f) - 2 * theme().spacingL;
+    const std::vector<std::string> lines = services_.metrics.breakLines(toastText_, style, inner, 3);
+    const float lineHeight = services_.metrics.lineHeight(style);
+    float widest = 0;
+    for (const std::string& line : lines) {
+        widest = std::max(widest, services_.metrics.measure(line, style));
+    }
+    const float w = widest + 2 * theme().spacingL;
+    const float h = lineHeight * static_cast<float>(lines.size()) + 2 * theme().spacingM;
+    float bottom = viewport().safe.bottom + theme().spacingL;
+    if (dock_ != nullptr && dock_->visible && !floatingFront()) {
+        bottom += dock_->frame.height + 110;
+    }
+    const float x = (screen_.width - w) / 2;
+    const float y = screen_.height - bottom - h;
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, 14);
+    nvgFillColor(vg, nvgColor(theme().text));
+    nvgFill(vg);
+    nvgFontFace(vg, fontFace(FontWeight::Regular));
+    nvgFontSize(vg, theme().fontBody);
+    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
+    nvgFillColor(vg, nvgColor(theme().background));
+    float lineY = y + theme().spacingM + topAlignedShift(style.size, lineHeight);
+    for (const std::string& line : lines) {
+        const std::string shown = visualOrder(line);
+        nvgText(vg, screen_.width / 2, lineY, shown.c_str(), nullptr);
+        lineY += lineHeight;
     }
 }
 

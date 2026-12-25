@@ -13,7 +13,7 @@ struct Context {
     FocusManager* focus = nullptr;
     ImageLoader* images = nullptr;
     TextMetrics* metrics = nullptr;
-    float timeMs = 0;  // frame clock (fixed steps in test mode)
+    double timeMs = 0;  // frame clock (fixed steps in test mode)
     bool redrawNextFrame = false;  // set while drawing by views that change every frame (spinner)
 };
 

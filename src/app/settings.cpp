@@ -90,7 +90,8 @@ Settings loadSettings(const std::string& path) {
         }
     }
     const std::int64_t height = core::json::integer(root, "maxHeight", settings.maxHeight);
-    if (height == 360 || height == 480 || height == 720 || height == 1080) {
+    if (height == 144 || height == 240 || height == 360 || height == 480 || height == 720 || height == 1080 ||
+        height == 1440 || height == 2160) {
         settings.maxHeight = static_cast<int>(height);
     }
     settings.sponsorBlock = core::json::boolean(root, "sponsorBlock", settings.sponsorBlock);
@@ -160,6 +161,23 @@ Settings loadSettings(const std::string& path) {
         if (static_cast<int>(known * 100 + 0.5) == speed) {
             settings.speedPercent = speed;
         }
+    }
+#ifdef __ANDROID__
+    settings.speedPercent = speed >= 25 && speed <= 300 ? speed : 100;
+#endif
+    settings.backgroundPlay = core::json::boolean(root, "backgroundPlay", settings.backgroundPlay);
+    settings.autoPip = core::json::boolean(root, "autoPip", settings.autoPip);
+    settings.wifiDownloads = core::json::boolean(root, "wifiDownloads", settings.wifiDownloads);
+    const auto bounded = [root](const char* key, int fallback, int most) {
+        const std::int64_t value = core::json::integer(root, key, fallback);
+        return value >= 0 && value <= most ? static_cast<int>(value) : fallback;
+    };
+    settings.mobileHeight = bounded("mobileHeight", settings.mobileHeight, 2160);
+    settings.downloadHeight = bounded("downloadHeight", settings.downloadHeight, 2160);
+    settings.breakMinutes = bounded("breakMinutes", settings.breakMinutes, 600);
+    const std::string look = core::json::string(root, "look");
+    if (look == "dark" || look == "light" || look == "system") {
+        settings.look = look;
     }
     const std::string caption = core::json::string(root, "captionLanguage");
     const bool plain = std::all_of(caption.begin(), caption.end(), [](unsigned char c) {
@@ -231,6 +249,13 @@ bool saveSettings(const std::string& path, const Settings& settings) {
     writer.key("speedPercent").value(settings.speedPercent);
     writer.key("captionLanguage").value(settings.captionLanguage);
     writer.key("logo").value(settings.logo);
+    writer.key("backgroundPlay").value(settings.backgroundPlay);
+    writer.key("autoPip").value(settings.autoPip);
+    writer.key("wifiDownloads").value(settings.wifiDownloads);
+    writer.key("mobileHeight").value(settings.mobileHeight);
+    writer.key("downloadHeight").value(settings.downloadHeight);
+    writer.key("breakMinutes").value(settings.breakMinutes);
+    writer.key("look").value(settings.look);
     writer.end();
     return core::writeFileAtomic(path, writer.str());
 }

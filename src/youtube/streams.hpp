@@ -17,6 +17,29 @@ struct AudioTrack {
     bool original = false;
 };
 
+enum class VideoCodec { H264, Vp9, Av1 };
+
+struct Quality {
+    int height = 0;
+    int fps = 0;
+    VideoCodec codec = VideoCodec::H264;
+    bool hdr = false;
+    int itag = 0;
+    std::string label;
+    int width = 0;
+    int pixelHeight = 0;
+    int bitrate = 0;
+    long long contentLength = 0;
+};
+
+struct StreamPreference {
+    int maxHeight = 1080;
+    std::vector<VideoCodec> codecs{VideoCodec::H264};
+    bool preferHighFps = false;
+    bool hdr = false;
+    int itag = 0;
+};
+
 // What the player opens: an H.264 video with a separate AAC audio, a muxed 360p file (audio empty), or an HLS
 // playlist (live).
 struct Streams {
@@ -35,12 +58,17 @@ struct Streams {
     std::string audioTrack;               // the id of the one in `audio` ("" with a single language)
     std::string storyboardSpec;           // the seek preview's pictures (youtube::parseStoryboard)
     int durationSeconds = 0;
+    std::vector<Quality> qualities{};
+    std::optional<Quality> quality{};
 };
 
 // The highest H.264 video at most `maxHeight` high (else the smallest; 30 fps rather than 60 at the same height) with
 // the original AAC audio and the other languages offered; the muxed 360p when there
 // are no separate streams; the HLS playlist for a live video. Empty when nothing playable is offered.
 std::optional<Streams> chooseStreams(const PlayerReply& reply, int maxHeight);
+std::optional<Streams> chooseStreams(const PlayerReply& reply, const StreamPreference& preference);
+std::vector<Quality> offeredQualities(const PlayerReply& reply);
+const char* codecName(VideoCodec codec);
 // The muxed 360p alone (itag 18), for when the separate streams are refused.
 std::optional<Streams> muxedStreams(const PlayerReply& reply);
 

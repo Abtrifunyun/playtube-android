@@ -1,0 +1,540 @@
+{
+ "playabilityStatus":{
+  "status":"OK"
+ },
+ "videoDetails":{
+  "videoId":"LXb3EKWsInQ",
+  "title":"COSTA RICA IN 4K 60fps HDR (ULTRA HD)",
+  "lengthSeconds":"314",
+  "channelId":"UCYq-iAOSZBvoUxvfzwKIZWA"
+ },
+ "streamingData":{
+  "adaptiveFormats":[
+   {
+    "itag":315,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":26568143,
+    "width":3840,
+    "height":2160,
+    "contentLength":"942927341",
+    "fps":60,
+    "qualityLabel":"2160p60",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/315"
+   },
+   {
+    "itag":337,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":30892627,
+    "width":3840,
+    "height":2160,
+    "contentLength":"1133302195",
+    "fps":60,
+    "qualityLabel":"2160p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/337"
+   },
+   {
+    "itag":701,
+    "mimeType":"video/mp4; codecs=\"av01.0.13M.10.0.110.09.16.09.0\"",
+    "bitrate":26160357,
+    "width":3840,
+    "height":2160,
+    "contentLength":"966132483",
+    "fps":60,
+    "qualityLabel":"2160p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/701"
+   },
+   {
+    "itag":308,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":13591742,
+    "width":2560,
+    "height":1440,
+    "contentLength":"367580380",
+    "fps":60,
+    "qualityLabel":"1440p60",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/308"
+   },
+   {
+    "itag":336,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":17128755,
+    "width":2560,
+    "height":1440,
+    "contentLength":"636164497",
+    "fps":60,
+    "qualityLabel":"1440p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/336"
+   },
+   {
+    "itag":700,
+    "mimeType":"video/mp4; codecs=\"av01.0.12M.10.0.110.09.16.09.0\"",
+    "bitrate":15049876,
+    "width":2560,
+    "height":1440,
+    "contentLength":"548456194",
+    "fps":60,
+    "qualityLabel":"1440p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/700"
+   },
+   {
+    "itag":299,
+    "mimeType":"video/mp4; codecs=\"avc1.64002A\"",
+    "bitrate":5889664,
+    "width":1920,
+    "height":1080,
+    "contentLength":"165950262",
+    "fps":60,
+    "qualityLabel":"1080p60",
+    "url":"https://media.example/299"
+   },
+   {
+    "itag":303,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":7193179,
+    "width":1920,
+    "height":1080,
+    "contentLength":"120876127",
+    "fps":60,
+    "qualityLabel":"1080p60",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/303"
+   },
+   {
+    "itag":335,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":7534084,
+    "width":1920,
+    "height":1080,
+    "contentLength":"262449720",
+    "fps":60,
+    "qualityLabel":"1080p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/335"
+   },
+   {
+    "itag":699,
+    "mimeType":"video/mp4; codecs=\"av01.0.09M.10.0.110.09.16.09.0\"",
+    "bitrate":6917762,
+    "width":1920,
+    "height":1080,
+    "contentLength":"200100703",
+    "fps":60,
+    "qualityLabel":"1080p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/699"
+   },
+   {
+    "itag":298,
+    "mimeType":"video/mp4; codecs=\"avc1.4D4020\"",
+    "bitrate":3504829,
+    "width":1280,
+    "height":720,
+    "contentLength":"94223120",
+    "fps":60,
+    "qualityLabel":"720p60",
+    "url":"https://media.example/298"
+   },
+   {
+    "itag":302,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":3464320,
+    "width":1280,
+    "height":720,
+    "contentLength":"64448701",
+    "fps":60,
+    "qualityLabel":"720p60",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/302"
+   },
+   {
+    "itag":334,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":4533197,
+    "width":1280,
+    "height":720,
+    "contentLength":"168285810",
+    "fps":60,
+    "qualityLabel":"720p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/334"
+   },
+   {
+    "itag":698,
+    "mimeType":"video/mp4; codecs=\"av01.0.08M.10.0.110.09.16.09.0\"",
+    "bitrate":3789322,
+    "width":1280,
+    "height":720,
+    "contentLength":"124081095",
+    "fps":60,
+    "qualityLabel":"720p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/698"
+   },
+   {
+    "itag":135,
+    "mimeType":"video/mp4; codecs=\"avc1.4D401F\"",
+    "bitrate":1158359,
+    "width":854,
+    "height":480,
+    "contentLength":"21990915",
+    "fps":30,
+    "qualityLabel":"480p",
+    "url":"https://media.example/135"
+   },
+   {
+    "itag":244,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":805283,
+    "width":854,
+    "height":480,
+    "contentLength":"19827010",
+    "fps":30,
+    "qualityLabel":"480p",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/244"
+   },
+   {
+    "itag":333,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":1989514,
+    "width":854,
+    "height":480,
+    "contentLength":"72133138",
+    "fps":60,
+    "qualityLabel":"480p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/333"
+   },
+   {
+    "itag":697,
+    "mimeType":"video/mp4; codecs=\"av01.0.05M.10.0.110.09.16.09.0\"",
+    "bitrate":1537154,
+    "width":854,
+    "height":480,
+    "contentLength":"42275766",
+    "fps":60,
+    "qualityLabel":"480p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/697"
+   },
+   {
+    "itag":134,
+    "mimeType":"video/mp4; codecs=\"avc1.4D401E\"",
+    "bitrate":633164,
+    "width":640,
+    "height":360,
+    "contentLength":"12569154",
+    "fps":30,
+    "qualityLabel":"360p",
+    "url":"https://media.example/134"
+   },
+   {
+    "itag":243,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":459691,
+    "width":640,
+    "height":360,
+    "contentLength":"12027833",
+    "fps":30,
+    "qualityLabel":"360p",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/243"
+   },
+   {
+    "itag":332,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":1060361,
+    "width":640,
+    "height":360,
+    "contentLength":"36733025",
+    "fps":60,
+    "qualityLabel":"360p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/332"
+   },
+   {
+    "itag":696,
+    "mimeType":"video/mp4; codecs=\"av01.0.04M.10.0.110.09.16.09.0\"",
+    "bitrate":846346,
+    "width":640,
+    "height":360,
+    "contentLength":"22087003",
+    "fps":60,
+    "qualityLabel":"360p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/696"
+   },
+   {
+    "itag":133,
+    "mimeType":"video/mp4; codecs=\"avc1.4D4015\"",
+    "bitrate":245611,
+    "width":426,
+    "height":240,
+    "contentLength":"5797091",
+    "fps":30,
+    "qualityLabel":"240p",
+    "url":"https://media.example/133"
+   },
+   {
+    "itag":242,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":194283,
+    "width":426,
+    "height":240,
+    "contentLength":"5189593",
+    "fps":30,
+    "qualityLabel":"240p",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/242"
+   },
+   {
+    "itag":331,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":501439,
+    "width":426,
+    "height":240,
+    "contentLength":"16867540",
+    "fps":60,
+    "qualityLabel":"240p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/331"
+   },
+   {
+    "itag":695,
+    "mimeType":"video/mp4; codecs=\"av01.0.01M.10.0.110.09.16.09.0\"",
+    "bitrate":420918,
+    "width":426,
+    "height":240,
+    "contentLength":"10591387",
+    "fps":60,
+    "qualityLabel":"240p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/695"
+   },
+   {
+    "itag":160,
+    "mimeType":"video/mp4; codecs=\"avc1.4D400C\"",
+    "bitrate":111319,
+    "width":256,
+    "height":144,
+    "contentLength":"2638953",
+    "fps":30,
+    "qualityLabel":"144p",
+    "url":"https://media.example/160"
+   },
+   {
+    "itag":278,
+    "mimeType":"video/webm; codecs=\"vp9\"",
+    "bitrate":101491,
+    "width":256,
+    "height":144,
+    "contentLength":"2609706",
+    "fps":30,
+    "qualityLabel":"144p",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT709",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_BT709",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT709"
+    },
+    "url":"https://media.example/278"
+   },
+   {
+    "itag":330,
+    "mimeType":"video/webm; codecs=\"vp9.2\"",
+    "bitrate":243995,
+    "width":256,
+    "height":144,
+    "contentLength":"8081973",
+    "fps":60,
+    "qualityLabel":"144p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/330"
+   },
+   {
+    "itag":694,
+    "mimeType":"video/mp4; codecs=\"av01.0.00M.10.0.110.09.16.09.0\"",
+    "bitrate":198915,
+    "width":256,
+    "height":144,
+    "contentLength":"4997849",
+    "fps":60,
+    "qualityLabel":"144p60 HDR",
+    "colorInfo":{
+     "primaries":"COLOR_PRIMARIES_BT2020",
+     "transferCharacteristics":"COLOR_TRANSFER_CHARACTERISTICS_SMPTEST2084",
+     "matrixCoefficients":"COLOR_MATRIX_COEFFICIENTS_BT2020_NCL"
+    },
+    "url":"https://media.example/694"
+   },
+   {
+    "itag":139,
+    "mimeType":"audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate":50092,
+    "contentLength":"1915378",
+    "url":"https://media.example/139"
+   },
+   {
+    "itag":139,
+    "mimeType":"audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate":50094,
+    "contentLength":"1915365",
+    "isDrc":true,
+    "url":"https://media.example/139?drc=1"
+   },
+   {
+    "itag":140,
+    "mimeType":"audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate":130607,
+    "contentLength":"5079985",
+    "url":"https://media.example/140"
+   },
+   {
+    "itag":140,
+    "mimeType":"audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate":130599,
+    "contentLength":"5079986",
+    "isDrc":true,
+    "url":"https://media.example/140?drc=1"
+   },
+   {
+    "itag":249,
+    "mimeType":"audio/webm; codecs=\"opus\"",
+    "bitrate":57383,
+    "contentLength":"1976319",
+    "url":"https://media.example/249"
+   },
+   {
+    "itag":249,
+    "mimeType":"audio/webm; codecs=\"opus\"",
+    "bitrate":59109,
+    "contentLength":"1987181",
+    "isDrc":true,
+    "url":"https://media.example/249?drc=1"
+   },
+   {
+    "itag":250,
+    "mimeType":"audio/webm; codecs=\"opus\"",
+    "bitrate":75242,
+    "contentLength":"2635708",
+    "url":"https://media.example/250"
+   },
+   {
+    "itag":250,
+    "mimeType":"audio/webm; codecs=\"opus\"",
+    "bitrate":77656,
+    "contentLength":"2650331",
+    "isDrc":true,
+    "url":"https://media.example/250?drc=1"
+   },
+   {
+    "itag":251,
+    "mimeType":"audio/webm; codecs=\"opus\"",
+    "bitrate":148635,
+    "contentLength":"5199989",
+    "url":"https://media.example/251"
+   },
+   {
+    "itag":251,
+    "mimeType":"audio/webm; codecs=\"opus\"",
+    "bitrate":149829,
+    "contentLength":"5205204",
+    "isDrc":true,
+    "url":"https://media.example/251?drc=1"
+   }
+  ]
+ }
+}

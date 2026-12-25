@@ -102,6 +102,35 @@ QR Code generator library (C++) 1.8.0 — MIT licence (qrcodegen.txt)
   third_party/qrcodegen, unmodified, from https://github.com/nayuki/QR-Code-generator at tag v1.8.0
   (720f62bddb7226106071d4728c292cb1df519ceb).
 
+== Android build only ==
+
+The versions differ from the PS4 package. NanoVG, stb, yyjson, the fonts, the CA list and the QR code library are the
+same as above. The native libraries are built by scripts/android from these upstream releases.
+
+SDL2 2.32.10 (zlib licence, sdl2.txt). https://github.com/libsdl-org/SDL
+libcurl 8.23.0 (curl licence, curl.txt). https://curl.se
+Mbed TLS 3.6.8 (Apache License 2.0, mbedtls.txt, Apache-2.0.txt). https://github.com/Mbed-TLS/mbedtls
+  Built with threading on and /dev/urandom as its random device (scripts/android/recipes/mbedtls.sh).
+FFmpeg 9.1, built with --enable-gpl and --enable-version3 (GNU General Public License v3 or later, ffmpeg.txt,
+  GPL-3.0.txt). https://ffmpeg.org
+mpv 0.42.0, libmpv (GNU General Public License v2 or later, mpv.txt, GPL-2.0.txt). https://mpv.io
+libass 0.17.5 (ISC licence, libass.txt). https://github.com/libass/libass
+libplacebo 7.387.0 (GNU Lesser General Public License v2.1 or later, LGPL-2.1.txt).
+  https://code.videolan.org/videolan/libplacebo
+dav1d 1.5.5 (BSD 2-Clause, dav1d.txt). https://code.videolan.org/videolan/dav1d
+FreeType 2.15.0 (FreeType License, freetype.txt). https://freetype.org
+HarfBuzz 15.2.0 (MIT licence, harfbuzz.txt). https://github.com/harfbuzz/harfbuzz
+GNU FriBidi 1.0.18 (GNU Lesser General Public License v2.1 or later, LGPL-2.1.txt). https://github.com/fribidi/fribidi
+Fontconfig 2.18.4 (MIT-like licence, fontconfig.txt). https://gitlab.freedesktop.org/fontconfig/fontconfig
+libunibreak 8.0 (zlib licence, libunibreak.txt). https://github.com/adah1972/libunibreak
+libxml2 2.15.4 (MIT licence, libxml2.txt). https://gitlab.gnome.org/GNOME/libxml2
+Lua 5.2.4 (MIT licence, lua.txt). https://www.lua.org
+LLVM libc++ from the Android NDK r30 (Apache License 2.0 with LLVM exception, llvm.txt).
+Material Icons by Google (Apache License 2.0, Apache-2.0.txt), turned into src/app/phone/icon_data.inc by
+  scripts/android/make-icons.py. https://github.com/google/material-design-icons
+libmpv-android build recipes (MIT licence, libmpv-android.txt), fetched by scripts/android/wsl-fetch.sh.
+  https://github.com/jarnedemeulemeester/libmpv-android
+
 == Linux build only (not in the package) ==
 
 OpenSSL libcrypto (the system's, for certificate fingerprints) — Apache License 2.0. https://openssl.org

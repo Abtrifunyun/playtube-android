@@ -77,6 +77,14 @@ bool FocusManager::focus(View* view) {
     }
     View* old = focused_;
     focused_ = view;
+    if (quiet_) {
+        for (View* ancestor = view->parent(); ancestor != nullptr; ancestor = ancestor->parent()) {
+            if (ancestor->rememberFocus) {
+                ancestor->remembered = view;
+            }
+        }
+        return true;
+    }
     if (old != nullptr) {
         old->onFocusChanged(false);
     }
@@ -88,6 +96,16 @@ bool FocusManager::focus(View* view) {
         ancestor->onDescendantFocused(view);
     }
     return true;
+}
+
+void FocusManager::setQuiet(bool quiet) {
+    if (quiet == quiet_) {
+        return;
+    }
+    quiet_ = quiet;
+    if (focused_ != nullptr) {
+        focused_->onFocusChanged(!quiet);
+    }
 }
 
 bool FocusManager::move(Direction direction) {

@@ -139,6 +139,11 @@ void applyCommon(CURL* curl, const HttpConfig& config, const std::string& url, l
     curl_easy_setopt(curl, CURLOPT_IPRESOLVE, static_cast<long>(CURL_IPRESOLVE_V4));
     curl_easy_setopt(curl, CURLOPT_TCP_KEEPALIVE, 0L);
 #endif
+#ifdef __ANDROID__
+    curl_easy_setopt(curl, CURLOPT_IPRESOLVE, static_cast<long>(CURL_IPRESOLVE_V4));
+    curl_easy_setopt(curl, CURLOPT_SSL_SESSIONID_CACHE, 1L);
+    curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 0L);
+#endif
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, onWrite);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &transfer);
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -239,13 +244,25 @@ core::Result<HttpResponse> HttpClient::perform(const HttpRequest& request, const
         curl_easy_setopt(curl, CURLOPT_PINNEDPUBLICKEY, pin.c_str());
     }
 
-    const CURLcode code = curl_easy_perform(curl);
+    CURLcode code = curl_easy_perform(curl);
+#ifdef __ANDROID__
+    for (int again = 0; code == CURLE_SSL_CONNECT_ERROR && again < 2; ++again) {
+        curl_easy_setopt(curl, CURLOPT_SSL_SESSIONID_CACHE, 0L);
+        curl_easy_setopt(curl, CURLOPT_FRESH_CONNECT, 1L);
+        code = curl_easy_perform(curl);
+    }
+#endif
     curl_slist_free_all(headers);
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response.status);
     char* contentType = nullptr;
     curl_easy_getinfo(curl, CURLINFO_CONTENT_TYPE, &contentType);
     if (contentType != nullptr) {
         response.contentType = contentType;
+    }
+    char* remoteAddress = nullptr;
+    curl_easy_getinfo(curl, CURLINFO_PRIMARY_IP, &remoteAddress);
+    if (remoteAddress != nullptr) {
+        response.remoteAddress = remoteAddress;
     }
     if (code == CURLE_OK) {
         PF_LOG_DEBUG("%s %s -> %ld (%ld ms)", request.method.c_str(), request.url.c_str(), response.status,

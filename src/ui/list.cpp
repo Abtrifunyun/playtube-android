@@ -6,6 +6,7 @@
 #include "ui/animation.hpp"
 #include "ui/context.hpp"
 #include "ui/focus.hpp"
+#include "ui/viewport.hpp"
 
 namespace playtube::ui {
 
@@ -23,6 +24,7 @@ VirtualList::~VirtualList() {
 
 VirtualList::VirtualList(Size itemSizeValue, float spacingValue) : itemSize(itemSizeValue), spacing(spacingValue) {
     clip = true;
+    touchable = true;
     rememberFocus = true;
     activeLists().push_back(this);
 }
@@ -192,6 +194,12 @@ bool VirtualList::syncVisible(TextMetrics& metrics) {
     }
     lastFirst_ = first;
     lastLast_ = last;
+    if (nearEnd_ && viewport().touch && last >= total - nearEndThreshold_ && nearEndFiredAt_ != total && total > 0) {
+        nearEndFiredAt_ = total;
+        if (Animator* animator = context().animator; animator != nullptr) {
+            nearEnd_();
+        }
+    }
     std::vector<int> stale;
     for (const auto& entry : visible_) {
         const bool focusedItem = entry.first == focused_;
@@ -210,6 +218,35 @@ bool VirtualList::syncVisible(TextMetrics& metrics) {
         }
     }
     return true;
+}
+
+bool VirtualList::acceptsDrag(bool horizontal, Point at, float delta) {
+    (void)at;
+    (void)delta;
+    return horizontal == scrollsSideways() && maxScroll() > 0;
+}
+
+void VirtualList::dragStart(Point at) {
+    (void)at;
+    kinetic_.stop();
+    if (Animator* animator = context().animator) {
+        animator->cancelTarget(&scroll_);
+    }
+}
+
+void VirtualList::dragMove(Point at, Point delta) {
+    (void)at;
+    shift(scrollsSideways() ? -delta.x : -delta.y);
+}
+
+void VirtualList::dragEnd(Point velocity) { kinetic_.fling(scrollsSideways() ? velocity.x : velocity.y); }
+
+bool VirtualList::shift(float delta) {
+    const float wanted = scroll_ + delta;
+    scroll_ = std::clamp(wanted, 0.0f, maxScroll());
+    targetScroll_ = scroll_;
+    context().redrawNextFrame = true;
+    return scroll_ == wanted;
 }
 
 void VirtualList::scrollTo(float target) {

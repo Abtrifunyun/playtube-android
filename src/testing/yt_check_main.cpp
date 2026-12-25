@@ -1,12 +1,15 @@
 // Development check of the YouTube library against the real services (Linux only): one line per call.
 // usage: playtube_yt_check [--old-config ~/.config/Playtube/config.json]   (signed-in feeds with that sign-in)
+//                          [--only FEATURE]...   (a few spaced requests: formats, comments, ...)
 //                          [--mark-watched VIDEO_ID]   (with --old-config: reports watching it, then reads the history)
 // Read only unless --mark-watched: nothing is rated, subscribed or saved (that would change the account).
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <chrono>
 #include <string>
+#include <thread>
 
 #include "net/http.hpp"
 #include "youtube/account.hpp"
@@ -50,12 +53,216 @@ std::string probe(const net::HttpClient& http, const std::string& url, const std
 
 bool fetched(const std::string& probeText) { return probeText.rfind("HTTP 20", 0) == 0; }
 
+void pause() { std::this_thread::sleep_for(std::chrono::milliseconds(3300)); }
+
+bool checkFeature(const std::string& name, const net::HttpClient& http, const Client& client) {
+    if (name == "formats") {
+        StreamPreference wanted;
+        wanted.maxHeight = 2160;
+        wanted.codecs = {VideoCodec::Av1, VideoCodec::Vp9, VideoCodec::H264};
+        const auto streams = client.streams("LXb3EKWsInQ", wanted);
+        if (check(streams, "formats")) {
+            const Streams& s = streams.value();
+            std::string list;
+            for (const Quality& q : s.qualities) {
+                list += (list.empty() ? "" : ", ") + q.label + " " + codecName(q.codec);
+            }
+            pause();
+            const std::string video = probe(http, s.video, s.userAgent);
+            report(fetched(video) && s.quality && s.quality->height == 2160, "formats",
+                   s.client + " " + (s.quality ? s.quality->label + " " + codecName(s.quality->codec) : "?") + ", " +
+                       video + ", offered: " + list);
+        }
+        return true;
+    }
+    if (name == "comments") {
+        const auto next = client.next("dQw4w9WgXcQ");
+        if (check(next, "comments")) {
+            pause();
+            const auto page = client.comments(next.value().commentsNewest);
+            if (check(page, "comments")) {
+                std::string dates;
+                for (std::size_t i = 0; i < page.value().items.size() && i < 3; ++i) {
+                    dates += (i > 0 ? ", " : "") + page.value().items[i].publishedText;
+                }
+                report(!page.value().items.empty() && !next.value().commentsTop.empty(), "comments",
+                       next.value().commentsCountText + " in all, newest: " + dates);
+            }
+        }
+        return true;
+    }
+    if (name == "related") {
+        const auto next = client.next("dQw4w9WgXcQ");
+        if (check(next, "related")) {
+            pause();
+            const auto more = client.relatedMore(next.value().relatedContinuation);
+            if (check(more, "related")) {
+                report(!more.value().items.empty() && !more.value().continuation.empty(), "related",
+                       std::to_string(next.value().related.size()) + " then " +
+                           std::to_string(more.value().items.size()) + " more");
+            }
+        }
+        return true;
+    }
+    if (name == "channel") {
+        const std::string id = "UCBJycsmduvYEL83R_U4JriQ";
+        const auto home = client.channelHome(id);
+        if (check(home, "channel home")) {
+            const ChannelHome& h = home.value();
+            report(!h.sections.empty() && h.channel.verified, "channel home",
+                   h.channel.name + ", " + std::to_string(h.sections.size()) + " sections, " +
+                       std::to_string(h.tabs.size()) + " tabs");
+            pause();
+            const auto about = client.channelAbout(h.aboutContinuation);
+            if (check(about, "about")) {
+                report(!about.value().joinedText.empty() && !about.value().links.empty(), "about",
+                       about.value().joinedText + ", " + about.value().viewsText + ", " + about.value().country + ", " +
+                           about.value().links.front().url);
+            }
+        }
+        pause();
+        const auto videos = client.channel(id);
+        if (check(videos, "sorts")) {
+            const auto& sorts = videos.value().sorts;
+            report(sorts.size() >= 3, "sorts", std::to_string(sorts.size()) + " orders");
+            if (sorts.size() >= 3) {
+                pause();
+                const auto oldest = client.channelMore(sorts[2].token);
+                if (check(oldest, "sorts")) {
+                    report(!oldest.value().items.empty() && !oldest.value().continuation.empty(), "sorts",
+                           sorts[2].label + ": " +
+                               (oldest.value().items.empty() ? "none" : oldest.value().items.front().publishedText));
+                }
+            }
+        }
+        return true;
+    }
+    if (name == "posts") {
+        const auto posts = client.channelPosts("UCBJycsmduvYEL83R_U4JriQ");
+        if (check(posts, "posts")) {
+            const auto& items = posts.value().items;
+            report(!items.empty() && !posts.value().continuation.empty(), "posts", std::to_string(items.size()));
+            if (!items.empty()) {
+                pause();
+                const auto detail = client.postDetail(items.front().detailParams);
+                if (check(detail, "post")) {
+                    pause();
+                    const auto comments = client.postComments(detail.value().commentsContinuation);
+                    if (check(comments, "post")) {
+                        report(!comments.value().items.empty(), "post",
+                               std::to_string(comments.value().items.size()) + " comments");
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    if (name == "explore") {
+        const std::pair<ExploreTopic, const char*> topics[] = {{ExploreTopic::Gaming, "gaming"},
+                                                               {ExploreTopic::Music, "music"}};
+        for (const auto& [topic, label] : topics) {
+            const auto page = client.explore(topic);
+            if (check(page, label)) {
+                std::string titles;
+                for (const Section& section : page.value().sections) {
+                    titles += section.title + " (" + std::to_string(section.items.size()) + "), ";
+                }
+                report(page.value().sections.size() >= 2, label, titles);
+                if (topic == ExploreTopic::Gaming && page.value().sections.size() >= 2) {
+                    pause();
+                    const Section& trending = page.value().sections[1];
+                    const auto all = client.explorePage(trending.browseId, trending.params);
+                    if (check(all, "gaming trending")) {
+                        std::size_t videos = 0;
+                        for (const Section& section : all.value().sections) {
+                            videos += section.items.size();
+                        }
+                        report(videos > 0, "gaming trending", std::to_string(videos) + " videos");
+                    }
+                    if (!page.value().sections[0].items.empty()) {
+                        pause();
+                        const auto game = client.explorePage(page.value().sections[0].items[0].id, {});
+                        if (check(game, "game")) {
+                            report(!game.value().sections.empty(), "game",
+                                   page.value().sections[0].items[0].title + ", " +
+                                       std::to_string(game.value().sections.size()) + " sections");
+                        }
+                    }
+                }
+            }
+            pause();
+        }
+        return true;
+    }
+    if (name == "hashtag") {
+        const auto page = client.hashtag("#synthwave");
+        if (check(page, "hashtag")) {
+            pause();
+            const auto more = client.hashtagMore(page.value().videos.continuation);
+            report(!page.value().videos.items.empty() && more.ok() && !more.value().items.empty(), "hashtag",
+                   page.value().title + ", " + page.value().infoText + ", " +
+                       std::to_string(page.value().videos.items.size()) + " videos, more " +
+                       (more.ok() ? std::to_string(more.value().items.size()) : more.error().message));
+        }
+        return true;
+    }
+    if (name == "station") {
+        const auto station = client.playlist("RDCLAK5uy_kOeihDkxwRjMxrIyvzrY3K-iUiWeaxZhY", {});
+        if (check(station, "station")) {
+            report(!station.value().items.empty(), "station", std::to_string(station.value().items.size()) + " songs");
+        }
+        return true;
+    }
+    if (name == "mix") {
+        const auto mix = client.mix("dQw4w9WgXcQ");
+        if (check(mix, "mix")) {
+            report(mix.value().items.size() > 10 && mix.value().endless, "mix",
+                   mix.value().title + ", " + std::to_string(mix.value().items.size()));
+        }
+        return true;
+    }
+    if (name == "searchnotes") {
+        const auto page = client.search("minecarft redstone tutroial");
+        if (check(page, "search notes")) {
+            report(!page.value().correctedQuery.empty(), "search notes",
+                   page.value().correctedQuery + " instead of " + page.value().originalQuery);
+            pause();
+            const auto exact = client.search(page.value().originalQuery, {}, page.value().originalParams);
+            if (check(exact, "search notes")) {
+                report(!exact.value().items.empty() && exact.value().correctedQuery.empty(), "search notes",
+                       std::to_string(exact.value().items.size()) + " for the words as typed");
+            }
+        }
+        return true;
+    }
+    if (name == "channelsearch") {
+        const auto found = client.channelSearch("UCBJycsmduvYEL83R_U4JriQ", "iphone");
+        if (check(found, name.c_str())) {
+            report(!found.value().items.empty(), name, std::to_string(found.value().items.size()) + " videos");
+        }
+        return true;
+    }
+    if (name == "transcript") {
+        const auto lines = client.transcript("arj7oStGLkU");
+        if (check(lines, name.c_str())) {
+            const auto headings = std::count_if(lines.value().begin(), lines.value().end(),
+                                                [](const TranscriptLine& line) { return line.heading; });
+            report(lines.value().size() > 20, name,
+                   std::to_string(lines.value().size()) + " lines, " + std::to_string(headings) + " chapters, " +
+                       lines.value()[1].text.substr(0, 60));
+        }
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     std::string oldConfig;
     std::string markWatched;
     std::string dumpFeed;  // "BROWSEID=FILE": with --old-config, only that feed's raw reply, written to FILE
+    std::vector<std::string> only;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--old-config" && i + 1 < argc) {
             oldConfig = argv[++i];
@@ -63,8 +270,10 @@ int main(int argc, char** argv) {
             markWatched = argv[++i];
         } else if (std::string(argv[i]) == "--dump-feed" && i + 1 < argc) {
             dumpFeed = argv[++i];
+        } else if (std::string(argv[i]) == "--only" && i + 1 < argc) {
+            only.push_back(argv[++i]);
         } else {
-            std::fprintf(stderr, "usage: playtube_yt_check [--old-config FILE] [--mark-watched VIDEO_ID]\n");
+            std::fprintf(stderr, "usage: playtube_yt_check [--old-config FILE] [--mark-watched VIDEO_ID] [--only FEATURE]\n");
             return 2;
         }
     }
@@ -73,6 +282,15 @@ int main(int argc, char** argv) {
     config.caFile = PLAYTUBE_CA_FILE;
     const net::HttpClient http(config);
     const Client client(http, Endpoints{}, "fr", "FR");
+    if (!only.empty()) {
+        for (const std::string& name : only) {
+            pause();
+            if (!checkFeature(name, http, client)) {
+                report(false, name, "unknown feature");
+            }
+        }
+        return failures == 0 ? 0 : 1;
+    }
     if (!dumpFeed.empty()) {  // one signed-in request, nothing else asked
         const std::size_t cut = dumpFeed.find('=');
         if (oldConfig.empty() || cut == std::string::npos) {

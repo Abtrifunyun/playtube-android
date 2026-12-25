@@ -23,6 +23,24 @@ struct Video {
     bool isShort = false;        // a Short: upright, played in the Shorts player; `thumbnail` is upright too
     bool isChannel = false;      // a channel (search results): `id` its "UC…", `thumbnail` its avatar
     bool isNew = false;          // in the subscriptions: not seen at the last visit of their tab (a dot)
+    std::string channelAvatar{};
+    bool channelVerified = false;
+    std::string feedbackNotInterested{};
+    std::string feedbackDontRecommend{};
+    std::string feedbackRemove{};
+    std::string menuPanelId{};
+    std::string menuPanelParams{};
+    std::string setVideoId{};
+    bool mix = false;
+    std::string firstVideoId{};
+};
+
+struct TileMenu {
+    std::string notInterested;
+    std::string dontRecommend;
+    std::string remove;
+    std::string channelId;
+    std::string setVideoId;
 };
 
 enum class ChannelTab { Videos, Shorts, Lives };
@@ -43,6 +61,11 @@ struct Votes {
 struct VideoPage {
     std::vector<Video> items;
     std::string continuation;  // empty on the last page
+    std::string correctedQuery{};
+    std::string originalQuery{};
+    std::string originalParams{};
+    std::string didYouMean{};
+    std::vector<Video> mixes{};
 };
 
 struct Channel {
@@ -54,11 +77,28 @@ struct Channel {
     std::string banner;
     std::string description;
     bool hasNew = false;  // a subscription with something new since the last visit (a dot)
+    bool verified = false;
+};
+
+struct SortChoice {
+    std::string label;
+    std::string token;
+    bool selected = false;
+};
+
+struct PageTab {
+    std::string title;
+    std::string browseId;
+    std::string params;
+    bool selected = false;
 };
 
 struct ChannelPage {
     Channel channel;
     VideoPage videos;
+    std::vector<SortChoice> sorts{};
+    std::vector<PageTab> tabs{};
+    std::string aboutContinuation{};
 };
 
 // The video page: what plays next and who published it.
@@ -66,6 +106,22 @@ struct ChannelPage {
 struct Chapter {
     double start = 0;
     std::string title;
+};
+
+struct HeatPoint {
+    double start = 0;
+    double duration = 0;
+    double intensity = 0;
+};
+
+struct InfoCard {
+    std::string title;
+    std::string subtitle;
+    std::string thumbnail;
+    std::string videoId;
+    std::string playlistId;
+    std::string channelId;
+    std::string url;
 };
 
 struct NextReply {
@@ -76,6 +132,15 @@ struct NextReply {
     std::string dateText;              // "19 août 2026", "il y a 16 a": when it was published, as YouTube writes it
     std::vector<Chapter> chapters;     // in order, the first at 0; empty when the video has none
     std::string liveChat;              // a live video's chat: its first page (Client::liveChat); else empty
+    std::string commentsCountText{};
+    std::string commentsTop{};
+    std::string commentsNewest{};
+    std::string relatedContinuation{};
+    std::vector<HeatPoint> heatmap{};
+    double mostReplayedAt = -1;
+    std::vector<Video> endScreen{};
+    std::vector<Video> upNext{};
+    std::vector<InfoCard> cards{};
 };
 
 // A message of a live chat. Emoji are left out of `text` (the fonts have none): a message of emoji only is empty.
@@ -93,7 +158,11 @@ struct ChatPage {
     std::vector<std::string> removed;
     std::string continuation;
     int waitMs = 0;
+    std::string sendParams{};
+    int sendLimit = 0;
 };
+
+enum class Rating { None, Like, Dislike };
 
 struct Comment {
     std::string id;
@@ -104,21 +173,47 @@ struct Comment {
     std::string likesText;      // "104 k"; empty when none
     std::string repliesText;    // the number of replies as YouTube writes it ("611"); empty when none
     std::string repliesContinuation;
+    std::string authorChannelId{};
+    bool authorIsOwner = false;
+    bool authorVerified = false;
+    bool own = false;
+    bool pinned = false;
+    std::string pinnedText{};
+    bool hearted = false;
+    Rating rating = Rating::None;
+    std::string likeAction{};
+    std::string unlikeAction{};
+    std::string dislikeAction{};
+    std::string undislikeAction{};
+    std::string deleteAction{};
+    std::string replyParams{};
 };
 
 struct CommentPage {
     std::vector<Comment> items;
     std::string continuation;  // empty on the last page
+    std::string countText{};
+    std::string sortTop{};
+    std::string sortNewest{};
+    std::string createParams{};
 };
 
-enum class Rating { None, Like, Dislike };
-
 // The signed-in account's view of a video.
+enum class BellLevel { Unknown, All, Personalized, None };
+
+struct BellChoice {
+    BellLevel level = BellLevel::Unknown;
+    std::string label;
+    std::string params;
+};
+
 struct VideoState {
     Rating rating = Rating::None;
     std::string likesText;  // "19 M"
     bool subscribed = false;
     std::string channelId;
+    BellLevel bell = BellLevel::Unknown;
+    std::vector<BellChoice> bellChoices{};
 };
 
 // A playlist a video can be saved to.
@@ -138,6 +233,11 @@ struct Format {
     std::string audioTrackId;    // "en-US.4", "fr.3": set when YouTube offers several languages
     std::string audioTrackName;  // in the reply's language: "Anglais (US) original", "Allemand"
     bool drc = false;            // a volume-levelled copy of an audio stream
+    int width = 0;
+    int fps = 0;
+    int bitrate = 0;
+    bool hdr = false;
+    std::string qualityLabel{};
 };
 
 struct CaptionTrack {
@@ -194,6 +294,139 @@ struct Token {
     int expiresIn = 0;
     bool pending = false;   // the user has not entered the code yet
     bool slowDown = false;  // pending, and polling too often
+};
+
+struct PollChoice {
+    std::string text;
+    std::string image;
+    std::string percentText;
+    double ratio = -1;
+    bool correct = false;
+};
+
+struct Post {
+    std::string id;
+    std::string channelId;
+    std::string author;
+    std::string avatar;
+    std::string text;
+    std::string publishedText;
+    std::string likesText;
+    std::string commentsText;
+    std::vector<std::string> images;
+    std::vector<Video> attached;
+    std::vector<PollChoice> poll;
+    std::string pollVotesText;
+    bool quiz = false;
+    std::string sharedAuthor;
+    std::string sharedText;
+    std::string detailParams;
+    Rating rating = Rating::None;
+    std::string likeAction;
+    std::string unlikeAction;
+};
+
+struct PostPage {
+    std::vector<Post> items;
+    std::string continuation;
+};
+
+struct PostDetail {
+    Post post;
+    std::string commentsContinuation;
+};
+
+struct Section {
+    std::string title;
+    std::string browseId;
+    std::string params;
+    std::vector<Video> items;
+    std::vector<Post> posts;
+};
+
+struct ChannelHome {
+    Channel channel;
+    std::vector<Video> featured;
+    std::vector<Section> sections;
+    std::vector<PageTab> tabs;
+    std::string aboutContinuation;
+};
+
+struct ChannelLink {
+    std::string title;
+    std::string text;
+    std::string url;
+};
+
+struct ChannelAbout {
+    std::string description;
+    std::string country;
+    std::string joinedText;
+    std::string viewsText;
+    std::string subscribersText;
+    std::string videosText;
+    std::string url;
+    std::vector<ChannelLink> links;
+};
+
+struct TranscriptLine {
+    double start = 0;
+    double end = 0;
+    std::string text;
+    bool heading = false;
+};
+
+enum class ExploreTopic { Music, Gaming, News, Live, Sports, Learning, Fashion, Courses };
+
+struct ExplorePage {
+    std::string title;
+    std::vector<Section> sections;
+    std::vector<PageTab> tabs;
+    std::string continuation;
+};
+
+struct HashtagPage {
+    std::string title;
+    std::string infoText;
+    VideoPage videos;
+};
+
+struct Mix {
+    std::string id;
+    std::string title;
+    std::vector<Video> items;
+    int currentIndex = 0;
+    bool endless = false;
+};
+
+enum class Privacy { Private, Unlisted, Public };
+
+struct Notification {
+    std::string id;
+    std::string text;
+    std::string sentText;
+    std::string avatar;
+    std::string thumbnail;
+    std::string videoId;
+    std::string channelId;
+    std::string hideToken;
+    bool read = false;
+};
+
+struct NotificationPage {
+    std::vector<Notification> items;
+    std::string continuation;
+};
+
+struct FeedbackChoice {
+    std::string title;
+    std::string token;
+};
+
+struct FeedbackReply {
+    bool processed = false;
+    std::string prompt;
+    std::vector<FeedbackChoice> reasons;
 };
 
 }  // namespace playtube::youtube

@@ -201,7 +201,24 @@ bool isPad(const HintItem& item) {
     return item.glyphs.size() == 4 && item.glyphs[0] == Action::Up && item.glyphs[3] == Action::Right;
 }
 
+constexpr float kTouchHeight = 96;
+
+std::vector<HintArea> gAreas;
+
+void recordAreas(const HintItem& item, float left, float right, float height) {
+    if (isPad(item) || item.glyphs.empty() || right <= left) {
+        return;
+    }
+    const float share = (right - left) / static_cast<float>(item.glyphs.size());
+    for (std::size_t i = 0; i < item.glyphs.size(); ++i) {
+        gAreas.push_back(
+            {{left + share * static_cast<float>(i), height - kTouchHeight, share, kTouchHeight}, item.glyphs[i]});
+    }
+}
+
 }  // namespace
+
+const std::vector<HintArea>& lastHintAreas() { return gAreas; }
 
 std::vector<HintItem> hintItems(const std::vector<const ActionBinding*>& chain, bool navigable, bool canGoBack) {
     std::vector<HintItem> items;
@@ -248,6 +265,7 @@ bool navigable(const View* scope) {
 }
 
 void drawHints(NVGcontext* vg, const std::vector<HintItem>& items, float width, float height) {
+    gAreas.clear();
     if (items.empty()) {
         return;
     }
@@ -259,6 +277,7 @@ void drawHints(NVGcontext* vg, const std::vector<HintItem>& items, float width, 
     const float cy = height - 44;
     float x = theme().marginSide;
     for (const HintItem& item : items) {
+        const float itemLeft = x - theme().spacingXl / 2;
         if (isPad(item)) {
             drawPad(vg, x, cy);
             x += kGlyph;
@@ -279,6 +298,7 @@ void drawHints(NVGcontext* vg, const std::vector<HintItem>& items, float width, 
         const std::string label = visualOrder(item.label);
         nvgText(vg, x, cy + middleAlignedShift(theme().fontSmall), label.c_str(), nullptr);
         x += nvgTextBounds(vg, 0, 0, label.c_str(), nullptr, bounds) + theme().spacingXl;
+        recordAreas(item, itemLeft, x - theme().spacingXl / 2, height);
     }
 }
 

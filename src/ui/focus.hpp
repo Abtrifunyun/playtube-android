@@ -11,6 +11,8 @@ public:
     View* focused() const { return focused_; }
     View* scope() const { return scope_; }
     void setScope(View* scope) { scope_ = scope; }
+    void setQuiet(bool quiet);
+    bool quiet() const { return quiet_; }
     bool focus(View* view);
     bool move(Direction direction);
     void forget(View* view);
@@ -22,6 +24,7 @@ public:
 private:
     View* focused_ = nullptr;
     View* scope_ = nullptr;
+    bool quiet_ = false;
 };
 
 }  // namespace playtube::ui

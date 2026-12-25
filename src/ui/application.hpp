@@ -56,6 +56,18 @@ public:
     void setTransitions(bool on) { transitions_ = on; }
     bool transitions() const { return transitions_; }
     Screen* top() const;
+    void resize(Size size);
+    Size screenSize() const { return screen_; }
+    void setDock(std::unique_ptr<View> dock);
+    View* dock() const { return dock_; }
+    void setDockShown(bool shown);
+    void setFloating(std::unique_ptr<Screen> screen);
+    Screen* floating() const { return floating_; }
+    void setFloatingFront(bool front);
+    bool floatingFront() const { return floating_ != nullptr && floatingFront_; }
+    void coverScreens(bool covered);
+    std::vector<View*> touchRoots() const;
+    void backPressed();
     std::size_t depth() const { return screens_.size(); }
 
     // A modal belongs to the screen on top when it opens and closes when that screen goes. When it closes the focus
@@ -131,6 +143,11 @@ private:
     FocusManager focus_;
     std::unique_ptr<Stack> root_;
     Stack* screenLayer_ = nullptr;
+    View* dock_ = nullptr;
+    Screen* floating_ = nullptr;
+    bool floatingFront_ = false;
+    Screen* front() const { return floatingFront() ? floating_ : top(); }
+    void drawToast(NVGcontext* vg) const;
     std::vector<Screen*> screens_;
     struct OpenModal {
         View* view;

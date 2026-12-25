@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "ui/kinetic.hpp"
 #include "ui/view.hpp"
 
 namespace playtube::ui {
@@ -49,6 +50,11 @@ public:
     void draw(NVGcontext* vg) const override;
     // updates materialized items for all live lists whose visible range changed (avoids full-tree layout on ticks)
     static bool syncAll(TextMetrics& metrics);
+    void dragStart(Point at) override;
+    void dragMove(Point at, Point delta) override;
+    void dragEnd(Point velocity) override;
+    bool acceptsDrag(bool horizontal, Point at, float delta) override;
+    bool stopScroll() override { return kinetic_.stop(); }
 
 protected:
     int count() const { return source_ ? source_->count() : 0; }
@@ -62,6 +68,7 @@ protected:
     virtual void visibleRange(int& first, int& last) const = 0;
     virtual float scrollTargetFor(int index) const = 0;
     virtual float maxScroll() const = 0;
+    virtual bool scrollsSideways() const = 0;
 
     float scroll_ = 0;
     float targetScroll_ = 0;
@@ -72,6 +79,8 @@ protected:
 
 private:
     void recycle(int index);
+    bool shift(float delta);
+    Kinetic kinetic_{[this](float delta) { return shift(-delta); }};
 
     std::unique_ptr<DataSource> source_;
     std::map<int, View*> visible_;
@@ -95,6 +104,7 @@ protected:
     void visibleRange(int& first, int& last) const override;
     float scrollTargetFor(int index) const override;
     float maxScroll() const override;
+    bool scrollsSideways() const override { return true; }
 };
 
 class Grid : public VirtualList {
@@ -111,6 +121,7 @@ protected:
     void visibleRange(int& first, int& last) const override;
     float scrollTargetFor(int index) const override;
     float maxScroll() const override;
+    bool scrollsSideways() const override { return false; }
 };
 
 }  // namespace playtube::ui

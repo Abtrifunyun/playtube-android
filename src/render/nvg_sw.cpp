@@ -607,8 +607,16 @@ void stroke(Backend& b, Band& band, const Call& call) {
     drawStrokes(b, band, call, clear, call.paint);
 }
 
+std::uint64_t cycleCount() {
+#if defined(__x86_64__) || defined(__i386__)
+    return __builtin_ia32_rdtsc();
+#else
+    return static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+#endif
+}
+
 std::uint64_t replay(Backend& b, Band& band) {
-    const std::uint64_t bandStart = __builtin_ia32_rdtsc();
+    const std::uint64_t bandStart = cycleCount();
     const int y0 = band.rowBegin();
     const int y1 = band.rowEnd();
     if (b.useClearColor) {
@@ -634,7 +642,7 @@ std::uint64_t replay(Backend& b, Band& band) {
             break;
         }
     }
-    return __builtin_ia32_rdtsc() - bandStart;
+    return cycleCount() - bandStart;
 }
 
 std::mutex gTimesMutex;
@@ -781,6 +789,25 @@ NVGcontext* createSoftwareCanvas(Surface& surface, int threadCount) {
     }
     core::bootMark("canvas: ready", canvas != nullptr ? 1 : 0);
     return canvas;
+}
+
+void resizeSoftwareCanvas(NVGcontext* canvas, int width, int height) {
+    Backend* backend = findBackend(canvas);
+    if (backend == nullptr || width <= 0 || height <= 0) {
+        return;
+    }
+    Surface& surface = *backend->surface;
+    const std::uint64_t version = surface.clearVersion;
+    surface = Surface(width, height);
+    surface.clearVersion = version + 1;
+    const int count = std::min(static_cast<int>(backend->threads) * kBandsPerThread, height);
+    backend->bands.clear();
+    for (int i = 0; i < count; ++i) {
+        backend->bands.push_back(std::make_unique<Band>(height * i / count, height * (i + 1) / count));
+    }
+    backend->bandCycles.assign(backend->bands.size(), 0);
+    backend->prevBandHash.assign(backend->bands.size(), 0);
+    backend->hasPrevHashes = false;
 }
 
 void setSoftwareClearColor(NVGcontext* canvas, std::uint8_t r, std::uint8_t g, std::uint8_t blue, std::uint8_t a) {

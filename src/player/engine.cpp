@@ -310,7 +310,7 @@ std::unique_ptr<Engine> Engine::create(const EngineOptions& options, std::functi
         // mpv starts the file again itself: a seek sent after the end would fail (the file is closed by then)
         setOption(mpv, "loop-file", "inf");
     }
-    setOption(mpv, "hwdec", "no");
+    setOption(mpv, "hwdec", options.hardwareDecoding.empty() ? "no" : options.hardwareDecoding);
     setOption(mpv, "osd-level", "0");
     setOption(mpv, "cache", "yes");
     setOption(mpv, "demuxer-max-bytes", "64MiB");
@@ -525,8 +525,18 @@ void Engine::setVolume(int percent) {
 }
 
 void Engine::setSpeed(double speed) {
+#ifdef __ANDROID__
+    double value = speed < 0.25 ? 0.25 : speed > 4.0 ? 4.0 : speed;
+#else
     double value = speed < 0.5 ? 0.5 : speed > 2.0 ? 2.0 : speed;
+#endif
     mpv_set_property(impl_->mpv, "speed", MPV_FORMAT_DOUBLE, &value);
+}
+
+void Engine::setLoop(bool loop) { mpv_set_property_string(impl_->mpv, "loop-file", loop ? "inf" : "no"); }
+
+void Engine::setPictureEnabled(bool enabled) {
+    mpv_set_property_string(impl_->mpv, "vid", enabled ? "auto" : "no");
 }
 
 double Engine::speed() const {
@@ -740,8 +750,13 @@ std::vector<Engine::Track> Engine::tracks() const {
 }
 
 std::string Engine::describe() const {
-    return impl_->text("video-codec") + " " + impl_->text("width") + "x" + impl_->text("height") + " " +
-           impl_->text("file-format");
+    std::string out = impl_->text("video-codec") + " " + impl_->text("width") + "x" + impl_->text("height") + " " +
+                      impl_->text("file-format");
+    const std::string hardware = impl_->text("hwdec-current");
+    if (!hardware.empty() && hardware != "no") {
+        out += ", decoded by " + hardware;
+    }
+    return out;
 }
 
 }  // namespace playtube::player
